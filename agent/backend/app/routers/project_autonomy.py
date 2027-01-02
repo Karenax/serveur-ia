@@ -1,5 +1,4 @@
 """Scoped progress-note reads and explicit, revision-checked control."""
-import json
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,7 +11,7 @@ from app.db import SessionLocal as Brain
 from app.services.memory_port import search_words
 
 from ..db import get_db
-from ..models import BrainLink, Milestone, Project
+from ..models import BrainLink, Milestone, Project, ProjectOwnership
 from ..project_autonomy_models import ProjectAutonomyNote as Note, ProjectAutonomyState as State
 from ..project_autonomy_models import ProjectAutonomyAudit as Audit, ProjectAutonomySchedule as Schedule
 from ..project_autonomy_models import ProjectAutonomyQuestion as Question, ProjectAutonomyQuestionEvent as Event
@@ -65,6 +64,9 @@ def _visible_note(db, brain, scope, row, cache=None):
 
     cache = {} if cache is None else cache
     data = row.data
+    # A note published before the current content shape is no longer a current
+    # brief, even when the reading policy itself did not change.
+    stale_digest = row.digest != autonomy._note_digest(data)
     sections, hidden = [], False
     for section in data["sections"]:
         items = []
@@ -85,6 +87,27 @@ def _visible_note(db, brain, scope, row, cache=None):
             items.append({"id": fact["id"], "text": quote, "proofs": [visible]})
         if items:
             sections.append({"kind": section["kind"], "items": items})
+    # The brief may rest on deterministic pieces kept outside the sections. They
+    # are revalidated here, but their references never leave this function.
+    delivery_lost = False
+    for ref in data.get("delivery_refs") or []:
+        key = autonomy.inputs.digest(["delivery", ref])
+        if key not in cache:
+            cache[key] = load_proof(db, brain, scope, ref) is not None
+        if not cache[key]:
+            delivery_lost = True
+            break
+    # The free reading offered every authorized documentary piece. A piece that
+    # has since left the project scope makes the whole brief unreadable, exactly
+    # like a deterministic delivery reference.
+    reading_lost = False
+    for ref in data.get("audited_refs") or []:
+        key = autonomy.inputs.digest(["audit", ref])
+        if key not in cache:
+            cache[key] = load_proof(db, brain, scope, ref) is not None
+        if not cache[key]:
+            reading_lost = True
+            break
     # Never report an older coverage total as evidence of current access.
     coverage = dict(data["coverage"])
     if hidden:
@@ -100,7 +123,7 @@ def _visible_note(db, brain, scope, row, cache=None):
     return {"revision": row.revision, "created_at": autonomy.iso(row.created_at),
             "observation_at": autonomy.iso(row.observed_at), "coverage": coverage,
             "metrics": metrics, "sections": sections, "questions": [] if hidden else data["questions"],
-            "brief": None if hidden else data.get("brief"),
+            "brief": None if hidden or delivery_lost or reading_lost or stale_digest else data.get("brief"),
             "business_audit": None if hidden else data.get("business_audit")}, hidden
 
 
@@ -136,17 +159,11 @@ def conversation_reading(db, brain, project_id, *, query=""):
         (row.data.get("question") or row.data["text"]) + "\n" + row.data["answer"])),
         reverse=True) if words else recent
     reading["reponses"] = []
-    remaining = 32 * 1024
     for row in candidates:
         value = memory.visible(db, brain, scope, row.data)
         if value.get("answer"):
-            answer = {"sujet": value.get("question") or value["text"], "reponse": value["answer"],
-                      "nature": value.get("kind")}
-            size = len(json.dumps(answer, ensure_ascii=False).encode()) + 2
-            if size > remaining:
-                break
-            reading["reponses"].append(answer)
-            remaining -= size
+            reading["reponses"].append({"sujet": value.get("question") or value["text"],
+                                        "reponse": value["answer"], "nature": value.get("kind")})
     return reading
 
 
@@ -324,6 +341,25 @@ def read_schedule(project_id: str, db: Session = Depends(get_db)):
     _, project = _read_project(db, project_id)
     state = db.get(State, project_id) if project.status == "active" and autonomy.available() else None
     return _schedule_view(db.get(Schedule, project_id), state, autonomy.time.time())
+
+
+@router.get("/folder-summary")
+def folder_summary(project_id: str, db: Session = Depends(get_db)):
+    """Synthèse automatique du dossier, réservée au propriétaire de l'affaire.
+
+    Le rapport n'est servi que pour la dernière lecture encore autorisée de ce
+    projet : un nouveau scan, un changement de droits ou un échec le retire. La
+    propriété est vérifiée ici, même sans portée limitée et même si la portée
+    du contexte est obsolète ; elle est recontrôlée par la synthèse pour fermer
+    la course avec un changement de propriétaire.
+    """
+    actor, _project = _read_project(db, project_id)
+    ownership = db.get(ProjectOwnership, project_id)
+    if ownership is None or ownership.owner_id != actor.id:
+        raise HTTPException(404, "Projet introuvable")
+    from ..services import project_folder_summary_worker as summary_worker
+
+    return summary_worker.report(project_id, expected_owner=actor.id)
 
 
 @router.put("/schedule")

@@ -4,10 +4,23 @@ from datetime import timedelta
 
 from sqlalchemy import inspect, or_, select, text, update
 
-from ..models import BrainLink
+from ..models import BrainLink, Project
 from ..note_evidence_models import NoteEvidenceOutbox
 from ..project_note_models import NoteVersion, ProjectNote
 from .project_notes import _value
+
+
+def _active_projects():
+    """Sous-requête des affaires ouvertes, appliquée avant tout LIMIT."""
+    return select(Project.id).where(Project.status != 'archived')
+
+
+def archived_project_ids(factory):
+    """Affaires ERP archivées : aucune projection ni réconciliation automatique."""
+    with factory() as erp:
+        if not inspect(erp.connection()).has_table('projects'):
+            return set()
+        return set(erp.scalars(select(Project.id).where(Project.status == 'archived')))
 
 
 @dataclass(frozen=True)
@@ -25,7 +38,10 @@ def pending_events(factory, instant, limit):
             return []
         rows = erp.scalars(select(NoteEvidenceOutbox).where(
             NoteEvidenceOutbox.status.in_(['pending', 'failed', 'waiting_project', 'exhausted']),
-            or_(NoteEvidenceOutbox.retry_at.is_(None), NoteEvidenceOutbox.retry_at <= instant))
+            or_(NoteEvidenceOutbox.retry_at.is_(None), NoteEvidenceOutbox.retry_at <= instant),
+            # Filtre appliqué avant le LIMIT : les notes d'une affaire archivée
+            # restent en attente sans projection ni reprise automatique.
+            NoteEvidenceOutbox.project_id.in_(_active_projects()))
             .order_by(NoteEvidenceOutbox.created_at, NoteEvidenceOutbox.id).limit(limit))
         return [{key: getattr(row, key) for key in ('id', 'project_id', 'note_id', 'version_id', 'revision', 'digest')}
                 for row in rows]
@@ -37,12 +53,14 @@ def confirmed_current_events(factory, *, after_id='', limit=100):
         raise ValueError('Invalid note projection scan')
     with factory() as erp:
         inspector = inspect(erp.connection())
-        if not all(inspector.has_table(name) for name in ('note_evidence_outbox', 'project_notes', 'brain_links')):
+        if not all(inspector.has_table(name) for name in ('note_evidence_outbox', 'project_notes', 'brain_links', 'projects')):
             return []
         rows = erp.execute(select(NoteEvidenceOutbox, BrainLink.brain_project_id)
             .join(ProjectNote, ProjectNote.current_version_id == NoteEvidenceOutbox.version_id)
             .join(BrainLink, BrainLink.project_id == ProjectNote.project_id)
-            .where(NoteEvidenceOutbox.status == 'received', ProjectNote.id > after_id)
+            .where(NoteEvidenceOutbox.status == 'received', ProjectNote.id > after_id,
+                   # Réconciliation automatique limitée aux affaires ouvertes.
+                   NoteEvidenceOutbox.project_id.in_(_active_projects()))
             .order_by(ProjectNote.id).limit(limit))
         return [{**{key: getattr(event, key) for key in ('id', 'project_id', 'note_id', 'version_id', 'revision', 'digest')},
                  'brain_project_id': brain_id} for event, brain_id in rows]

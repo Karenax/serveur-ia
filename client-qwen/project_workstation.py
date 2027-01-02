@@ -17,7 +17,6 @@ from kiara_shared.history_store import atomic
 
 logger = logging.getLogger(__name__)
 MAX_FILE_BYTES = 20 * 1024 * 1024
-MAX_ENTRIES = 5000
 EXCEL = {'.xls', '.xlsx', '.xlsm'}
 NEW_PROJECT = 'nouveau-projet'
 
@@ -54,15 +53,11 @@ def project_workbooks(root):
         if error.filename and Path(error.filename) == root:
             raise error
 
-    examined = 0
     for directory, folders, names in os.walk(root, followlinks=False, onerror=denied):
         current = Path(directory)
         depth = len(current.relative_to(root).parts)
-        folders[:] = sorted(name for name in folders if depth < 3 and not name.startswith(('.', '~'))
+        folders[:] = sorted(name for name in folders if not name.startswith(('.', '~'))
                             and not (current / name).is_junction())
-        examined += len(names) + len(folders)
-        if examined > MAX_ENTRIES:
-            break
         for name in names:
             file = current / name
             if name.startswith(('.', '~')):

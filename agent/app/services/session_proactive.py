@@ -26,6 +26,65 @@ ADMISSION_RETRY_SECONDS = 15
 MAX_ADMISSION_RETRY_SECONDS = 60
 
 
+def _archived_ids(db):
+    """Identifiants des affaires archivées : (ERP, Brain).
+
+    Le Brain est lu dans la session courante ; l'ERP est interrogé séparément.
+    `safe_archived_brain_ids` fournit les correspondances Brain des affaires ERP
+    archivées. Une source indisponible renvoie `None` pour son volet : l'appelant
+    suspend alors l'automatisation (échec fermé, aucune réservation).
+    """
+    try:
+        from .project_automation import safe_archived_brain_ids
+    except ImportError:
+        brain_ids = None
+    else:
+        try:
+            brain_ids = safe_archived_brain_ids(db)
+        except Exception:
+            brain_ids = None
+    erp_ids = set()
+    try:
+        from sqlalchemy import select as _select
+        from backend.app.db import SessionLocal as ErpSession
+        from backend.app.models import Project as ErpProject
+        with ErpSession() as erp:
+            erp_ids = set(erp.scalars(_select(ErpProject.id).where(ErpProject.status == 'archived')))
+    except Exception:
+        erp_ids = None
+    return erp_ids, brain_ids
+
+
+def _suspended(archived):
+    """Un état d'archive incomplet interdit toute action automatique."""
+    erp_ids, brain_ids = archived
+    return erp_ids is None or brain_ids is None
+
+
+def _archived(row, archived):
+    erp_ids, brain_ids = archived
+    if _suspended(archived):
+        return True
+    return bool((row.project_id and row.project_id in erp_ids)
+                or (row.brain_project_id and row.brain_project_id in brain_ids))
+
+
+def _outside_archived(query, archived):
+    """Filtre la sélection avant son LIMIT : une affaire archivée n'est pas reprise."""
+    from sqlalchemy import false, or_
+    from ..meeting_session_models import MeetingSession
+    if _suspended(archived):
+        return query.where(false())
+    erp_ids, brain_ids = archived
+    if erp_ids:
+        query = query.where(or_(MeetingSession.project_id.is_(None),
+                                MeetingSession.project_id.not_in(erp_ids)))
+    if brain_ids:
+        query = query.where(or_(MeetingSession.brain_project_id.is_(None),
+                                MeetingSession.brain_project_id.not_in(brain_ids)))
+    return query
+
+
 def _event(db, sid, kind, *, stamp=None):
     from ..meeting_session_models import MeetingSessionEvent
     query = select(MeetingSessionEvent).where(MeetingSessionEvent.session_id == sid, MeetingSessionEvent.kind == kind)
@@ -59,13 +118,16 @@ def _admission_delay(attempt):
     return min(MAX_ADMISSION_RETRY_SECONDS, ADMISSION_RETRY_SECONDS * 2 ** retries)
 
 
-def _observe(db, row):
+def _observe(db, row, archived=None):
     from . import meeting_sessions as sessions, scoped_assistant as assistant
     from .meeting_preferences import preferences
     # SQLite's writer lock makes observations/reservations atomic across workers.
     db.execute(text('UPDATE meeting_sessions SET revision=revision WHERE 0'))
     db.refresh(row)
     sessions.get_session(db, row.id, write=True)
+    if _archived(row, _archived_ids(db) if archived is None else archived):
+        db.rollback()
+        return None
     stamp, note, segments = assistant.session_snapshot(db, row)
     if (row.state not in {'created', 'recording', 'paused', 'completed'} or row.pending_command_id
             or not preferences(db, row.operator_id)['auto_enhancement_enabled']):
@@ -103,12 +165,24 @@ def automatic_status(db, row):
     from . import meeting_sessions as sessions, scoped_assistant as assistant
     from .meeting_preferences import preferences
     enabled = sessions.feature_enabled(db) and preferences(db, row.operator_id)['auto_enhancement_enabled']
-    stamp, note, _ = assistant.session_snapshot(db, row)
     value = {'enabled': enabled, 'state': 'disabled', 'detail': 'Enrichissement automatique désactivé.',
-             'error': None, 'note_version_id': note.get('version_id') if note else None,
+             'error': None, 'note_version_id': None,
              'stable_seconds': STABLE_SECONDS, 'attempt_id': None}
     if not enabled:
         return value
+    # Availability and archive decide before any snapshot: an unavailable source
+    # must not read the notes, whose ERP lookup could fail in turn.
+    archived = _archived_ids(db)
+    if _suspended(archived):
+        return {**value, 'state': 'disabled',
+                'detail': 'État d’archive indisponible : amélioration automatique suspendue ; '
+                          '« Améliorer les notes » reste disponible sur demande.'}
+    if _archived(row, archived):
+        return {**value, 'state': 'disabled',
+                'detail': 'Projet archivé : aucune amélioration automatique des réunions ; '
+                          '« Améliorer les notes » reste disponible sur demande.'}
+    stamp, note, _ = assistant.session_snapshot(db, row)
+    value['note_version_id'] = note.get('version_id') if note else None
     if _stop.is_set():
         return {**value, 'state': 'stopped', 'detail': 'Nouvelles analyses suspendues ; une génération déjà engagée peut encore se terminer.'}
     attempt = _event(db, row.id, 'enhancement.auto-attempt', stamp=stamp)
@@ -147,8 +221,10 @@ def _tick():
         if not sessions.feature_enabled(db) or not any_enabled(db, 'auto_enhancement_enabled'):
             return
         rows = []
-        for row in db.scalars(select(MeetingSession).where(MeetingSession.state.in_(['created', 'recording', 'paused', 'completed']),
+        archived = _archived_ids(db)
+        query = select(MeetingSession).where(MeetingSession.state.in_(['created', 'recording', 'paused', 'completed']),
                               enabled_for_session(db, 'auto_enhancement_enabled'))
+        for row in db.scalars(_outside_archived(query, archived)
                               .order_by(MeetingSession.updated_at.desc()).limit(20)):
             try:
                 sessions.get_session(db, row.id, write=True)
@@ -157,6 +233,8 @@ def _tick():
                 continue
         for row in rows:
             try:
+                # Fresh read per session: an archive change during this tick is
+                # honoured before any reservation is written.
                 reserved = _observe(db, row)
             except HTTPException:
                 db.rollback()
@@ -164,6 +242,16 @@ def _tick():
             if reserved is None:
                 continue
             stamp, attempt = reserved
+            current = _archived_ids(db)
+            if _suspended(current) or _archived(row, current):
+                # Recheck right before the proposal: cancel the reservation
+                # explicitly, without retry and without any generation.
+                _record_outcome(db, row, 'enhancement.auto-error', {
+                    'stamp': stamp, 'attempt_id': attempt, 'retryable': False,
+                    'error': 'État d’archive indisponible : génération automatique suspendue.'
+                             if _suspended(current) else
+                             'Projet archivé : génération automatique annulée.'})
+                return
             _active_attempt = attempt
             try:
                 try:

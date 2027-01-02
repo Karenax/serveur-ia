@@ -812,6 +812,70 @@ def test_cdc_wake_is_deferred_by_retry_delay(project, monkeypatch):
     assert run()
 
 
+def archive(project):
+    with Erp() as db:
+        db.get(Project, project["id"]).status = "archived"
+        db.commit()
+
+
+def test_archive_before_the_model_call_preserves_the_plan_without_failure(project, monkeypatch):
+    """Une vraie transition avant modèle : le plan antérieur reste intact."""
+    knowledge(project, "A" * 7000)
+    empty = {"findings": [], "dates": [], "highlights": []}
+    monkeypatch.setattr(service, "analyse", lambda *args: empty)
+    assert service.process_next(idle_seconds=0)
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        assert job.status == "running" and job.cursor == 1 and not job.report
+        plan, working = dict(job.snapshot), dict(job.working)
+        assert plan["plan_version"] == service.BASELINE_VERSION
+        assert len(service.pending_batches(plan)) == 2
+
+    # L'archivage survient pendant la lecture du lot suivant, donc avant le
+    # modèle : la portée capturée n'est plus courante et la lecture échoue.
+    read_batch = service._read_batch
+
+    def read_then_archive(db, scope, references):
+        archive(project)
+        return read_batch(db, scope, references)
+
+    monkeypatch.setattr(service, "_read_batch", read_then_archive)
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("An archived project must not call the model"))
+    assert service.process_next(idle_seconds=0)
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        assert job.status == "queued" and not job.error and not job.retry_after
+        assert not job.report and not job.completed_at
+        assert job.snapshot == plan and job.working == working and job.cursor == 1
+    # The archived project is no longer selected, so it is never relaunched.
+    assert not run()
+
+
+def test_archive_after_the_model_call_keeps_the_last_report_and_does_not_retry(project, monkeypatch):
+    kid = knowledge(project)
+    monkeypatch.setattr(service, "analyse", lambda *args: answer(project, kid))
+    assert run()
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        report, completed = dict(job.report), job.completed_at
+    knowledge(project, "Nouveau compte rendu de contrôle.")
+    make_due(project)
+
+    def analysis_that_archives(*args):
+        archive(project)
+        return {"findings": [], "dates": [], "highlights": []}
+
+    monkeypatch.setattr(service, "analyse", analysis_that_archives)
+    assert service.process_next(idle_seconds=0)
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        assert job.report == report and job.completed_at == completed
+        assert job.status == "queued" and not job.error and not job.retry_after
+        assert job.snapshot["plan_version"] == service.BASELINE_VERSION and job.cursor == 0
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("An archived project must not resume"))
+    assert not run()
+
+
 def test_cdc_wake_ignores_other_accounts_and_inactive_projects(project, monkeypatch):
     completed = service.now() - timedelta(hours=1)
     with Erp() as db:

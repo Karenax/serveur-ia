@@ -63,8 +63,11 @@ def test_profile_reference_person_provenance_and_separate_revisions(store):
         assert result['values']['description'] == 'Outillage actuel'
         assert result['values']['project_manager_full_name'] == 'Élodie Durand'
         assert result['values']['project_manager_trigram'] == 'EDU'
-        assert result['values']['client_requester'] == result['values']['client_responsible'] == 'Contact commun'
-        assert result['origins']['client_requester'] == result['origins']['client_responsible']
+        assert result['values']['client_responsible'] == 'Contact commun'
+        assert result['values']['client_requester'] == ''
+        assert result['origins']['client_requester']['kind'] == 'missing'
+        assert result['origins']['client_responsible']['attribute'] == 'client_contact'
+        assert 'client_contact_role_unverified' in result['warnings']
         assert result['origins']['project_manager_full_name']['record_id'] == person.id
         assert result['identity_revision'] == 5 and result['planning_revision'] == 9
         assert result['values']['agency_city'] == ''

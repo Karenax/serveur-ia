@@ -18,9 +18,11 @@ libre. Pour inscrire une réponse dans le suivi ou programmer un rappel, ouvrir
 
 ## Modes
 
-- **Désactivé** sur choix explicite. Les nouveaux projets actifs, y compris les imports, démarrent en mode **Observation et propositions**.
+> **Dépôt de travail en politique 11.** Les règles ci-dessous décrivent le HEAD `8e67e32`, non promu. La Production 4.0.80 et les versions antérieures peuvent conserver le comportement précédent. Voir la [note de migration](../../analyses/plans/Kiara-migration-jalons-politique-11.md).
+
+- **Désactivé** sur choix explicite. Les nouveaux projets actifs, y compris les imports, démarrent en mode **Observation et propositions** lorsque le service est disponible.
 - **Observation** : observe les écarts, actualise un bilan et signale les informations manquantes.
-- **Propositions** : même bilan, et envoi des dates explicites et démontrées dans la revue des jalons. Les candidats n'appliquent ni date, ni clôture, ni décision commerciale. Valider séparément dans le circuit Jalons.
+- **Propositions** : même bilan, avec préparation de propositions sur le reste à faire chiffré et les changements Gantt autorisés. En politique 11, les dates de jalon ne sont plus extraites ni proposées ; les retards, blocages et absences de responsable restent des constats. Toute écriture métier exige une validation explicite.
 - **Pause** : empêche de réserver de nouveaux passages et de publier le résultat du passage en cours. Un calcul local déjà admis peut finir ; le moteur n'est pas préempté. La reprise conserve les lots déjà consignés et relit les preuves.
 
 Un responsable ayant l'écriture sur l'affaire change ces réglages. Le serveur compare une révision ; une ancienne fenêtre reçoit un conflit plutôt que d'écraser la décision courante. Une lecture, un retour dans l'onglet ou le rechargement du navigateur ne démarre pas d'analyse.
@@ -314,3 +316,168 @@ Une réponse réussie indique les caractères et lots lus dans `coverage`.
 La revue métier porte aussi sur le sens des conditions, des dates et des annulations.
 
 Les améliorations de lecture s’appliquent aux nouveaux mails et documents. La préparation concernant l’historique est close.
+
+## Synthèse automatique du dossier
+
+La synthèse de dossier présente le contenu des pièces déposées dans le dossier
+d’une affaire. Elle ne remplace ni le point d’avancement, ni un audit, ni une
+décision. C’est une lecture descriptive du dossier, sans planning et sans
+écriture métier. Elle reprend le suivi ERP courant comme contexte de situation,
+sans recalculer la charge ni produire un nouveau bilan.
+
+### Sources lues
+
+Le planificateur relit chaque dossier après un scan complet, puis la synthèse
+suit dans un second fil. Elle ne relit jamais le dossier lui-même. Elle reprend
+le manifeste complet du cache privé et les textes déjà extraits par le scan.
+Elle y ajoute trois sources complémentaires, limitées à l’affaire et à son
+propriétaire.
+
+- Les sources Brain encore courantes de l’affaire. Elles passent les règles
+  d’accès habituelles et sont écartées si elles viennent du dossier lui-même,
+  d’une autre affaire, d’un état remplacé, d’une origine privée ou d’une
+  attribution explicitement incertaine.
+- Les connaissances validées du même Brain. Aucun brouillon, aucune proposition
+  et aucune version remplacée n’est retenu. La fenêtre de validité de chaque
+  connaissance est respectée.
+- Le contexte de suivi ERP courant, limité au statut, à l’avancement, aux tâches,
+  aux jalons datés et aux livrables de l’affaire.
+
+Un mapping Brain absent, partagé par une autre affaire ou différent du
+propriétaire arrête la lecture. Une attribution explicitement incertaine est
+refusée et jamais interprétée. Un compte tiers ne reçoit rien.
+
+### Références de pièces jointes
+
+Une pièce jointe est rapprochée du dossier par l’empreinte binaire exacte
+`sha256`, jamais par un texte identique. Toutes les occurrences de la même
+empreinte et leurs chemins, doublons compris, restent cités. Les pages d’une
+même occurrence sont regroupées par indice, nom et empreinte, sans perdre une
+page ni sa provenance. Quand le dossier a réellement lu la même empreinte, le
+texte n’est pas répété et la synthèse renvoie aux chemins du manifeste. Une
+lecture partielle, vide, CAD, non prise en charge ou en erreur ne prouve aucune
+lecture et conserve le texte déjà extrait de la source.
+
+La direction déclarée d’un message fait foi. À défaut, seul le nom de boîte
+d’une provenance IMAP, boîte de réception ou éléments envoyés, sert d’indice de
+classement. Cet indice n’est jamais une preuve de réception effective et ne
+reprend pas l’identifiant du compte.
+
+### Fonctionnement et dates
+
+Une même génération de scan n’est synthétisée qu’une fois. Une nouvelle
+génération, un rapport publié perdu ou corrompu, un mapping Brain changé, ou un
+changement des connaissances comme du suivi ERP déclenche une nouvelle passe à
+partir du cache. L’empreinte des textes complémentaires est comparée à chaque
+tour. Un rapport publié cesse d’être servi dès que cette empreinte change, même
+sans nouveau scan.
+
+Sans horloge injectée, l’instant de référence est relu pour chaque affaire une
+fois son verrou obtenu, et non au début de la boucle commune. Un gros dossier
+traité pendant une heure ne décale ni l’échéance ni la reprise des affaires
+suivantes. Avec une horloge injectée, cette horloge virtuelle reste la référence
+de toute la décision.
+
+- `scan_started_at` — début du scan réussi, instant de référence de l’affaire.
+- `scan_finished_at` — fin réelle du scan.
+- `last_scan_at` — date du manifeste, ou fin du scan lorsqu’elle est connue.
+- `cadence` — `daily` pour une affaire active, `every_3_days` pour toute autre
+  affaire non archivée. La cadence de 24 h ou 72 h repart du début du scan
+  réussi, pas de sa fin.
+- `next_due_at` — prochaine lecture prévue. Une reprise due passe avant la
+  cadence normale.
+- `retry_at` — reprise après échec. Elle patiente quinze minutes depuis
+  l’échec réel, jamais depuis le début d’une analyse qui a pu durer des heures.
+
+### Affaires archivées
+
+Une affaire dont le statut ERP est `archived` ne relève d’aucun automatisme.
+Elle est exclue dès la requête de sélection des candidats, puis l’archivage est
+recontrôlé sous le verrou de l’affaire avant toute lecture, connaissance,
+reprise, scan, synthèse, projection ou publication. Un candidat listé juste
+avant l’archivage est donc écarté, et un autre projet de la même passe continue.
+
+Pendant un traitement, l’archivage interrompt le travail : la validation de
+droits le refuse, et chaque nouvel appel de modèle est précédé d’un contrôle
+léger du seul statut ERP, sans relire le dossier ni son cache. Aucun travail
+n’est replanifié pour l’affaire archivée. Le rapport déjà publié n’est ni
+supprimé ni remplacé : la vue `folder-summary` reste une lecture manuelle des
+données encore autorisées, sans cadence, sans `next_due_at` et sans `retry_at`.
+Les autres affaires ne sont pas bloquées. Une réactivation ultérieure rend
+l’affaire de nouveau planifiable et synthétisable.
+
+### Cache et purge
+
+Le cache de synthèse est réutilisé. Les branches intermédiaires déjà obtenues
+ne sont pas redemandées. Une création ou une suppression de document
+n’invalide que le groupe concerné. Un lot trop grand est découpé par octets
+UTF-8 et jamais tronqué, puis réduit en une synthèse unique.
+
+Après une passe de scan entièrement réussie, les caches d’extraction qui ne
+correspondent plus à aucun fichier du manifeste complet sont supprimés
+automatiquement. Le nettoyage se limite au dossier privé des documents, ne
+suit jamais un lien ni une jonction, et vérifie chaque charge avant de
+supprimer. Le verrou de synthèse est pris sans attente, si bien qu’une synthèse
+en cours garde son instantané. Un scan incomplet, une erreur ou une projection
+en échec fait renoncer au nettoyage.
+
+### Conditions de publication
+
+La synthèse revalide avant lecture et avant publication le propriétaire, le
+mapping Brain unique, la racine autorisée, la génération exacte du manifeste et
+l’empreinte des textes complémentaires. Le rapport n’est servi que pour la
+dernière génération encore autorisée. Un nouveau scan, un changement de droits,
+de Brain, de connaissances ou de suivi ERP, une racine refusée ou un échec le
+retire. Les chemins absolus ne sont jamais renvoyés. Un manifeste partiel n’est
+jamais synthétisé.
+
+### Endpoint
+
+La route `GET /api/v1/projects/{project_id}/autonomy/folder-summary` est
+réservée au propriétaire de l’affaire, même sans portée limitée et même si la
+portée du contexte est obsolète. La réponse indique `pending`, `ready`,
+`empty`, `failed`, `skipped` ou `unavailable`, avec le motif, les dates
+ci-dessus, la cadence, le rapport publié, la date du rapport et la reprise
+éventuelle. Le cloisonnement des comptes reste appliqué. Un autre propriétaire
+reçoit une réponse absente.
+
+### EG2 et modèle
+
+Les documents du dossier sont projetés dans l’index EG2 par le scan, comme les
+autres preuves. La synthèse elle-même n’appelle pas EG2 et ne relit aucun
+document du dossier hors du cache privé. Les sources Brain et le suivi ERP
+passent, eux, par les filtres d’accès décrits plus haut.
+
+L’index EG2 conserve une seule copie de chaque vecteur, en BLOB SQLite dans la
+colonne `vector`, sans seconde colonne JSON ni table dérivée. Un index écrit
+dans l’ancien format est converti en place, dans une seule transaction, et
+l’ancienne table dérivée est supprimée après vérification. Un vecteur illisible
+annule la migration et laisse le fichier intact. Avant de publier une version
+qui migre un index existant, sauvegarder cet index et vérifier que la sauvegarde
+se restaure. La conversion ne remplace pas cette précaution.
+
+Hors recette explicite, elle utilise seulement la passerelle locale du service,
+sans tiers. Si la passerelle manque, la synthèse échoue et sera reprise. Les
+scans restent intacts.
+
+### Limites d’usage
+
+- La taille d’un lot est bornée par `PROJECT_PROGRESS_MAX_BYTES` moins une marge
+  de transport.
+- Un texte attendu mais absent du cache interrompt la synthèse (`MissingText`)
+  au lieu de rescanner le dossier. Il faut attendre un nouveau scan complet.
+- L’échec est repris après quinze minutes depuis l’échec réel, sans rescanner.
+- La cadence 24 h ou 72 h est une intention de service, pas un engagement de
+  délai. Le scan et la synthèse d’un gros dossier peuvent prendre du temps.
+- La synthèse ne remplace pas une validation humaine et ne produit aucune
+  connaissance, proposition ou modification de planning.
+
+### Distinction avec la note d’avancement
+
+La note d’avancement est le bilan versionné du suivi automatique. Elle
+rapproche les indicateurs du cockpit, les échéances et des extraits vérifiés de
+pièces encore autorisées, avec historique et propositions soumises à
+validation. La synthèse de dossier lit les documents du dossier et les sources
+complémentaires décrites plus haut, sans alimenter ce bilan, ni les audits, ni
+les décisions. Les deux résultats restent séparés dans les tables, les dates et
+l’API.

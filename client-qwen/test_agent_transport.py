@@ -772,6 +772,43 @@ class AgentTransportTests(unittest.TestCase):
         self.assertNotIn(b'filename="archive/TDSP.xls"', submitted)
         self.assertNotIn(b'filename="Offre 007.pdf"', submitted)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'Analyse locale des fichiers Windows')
+    def test_project_workbooks_searches_every_depth_and_keeps_one_reference_per_type(self):
+        from project_workstation import project_workbooks
+
+        root = Path(self.folder.name) / 'AIRB26LTI743372-A - Profond'
+        deep = root / 'Etudes' / 'BE' / '2026' / 'Chiffrage' / 'Final'
+        deep.mkdir(parents=True)
+        tdao = deep / 'TDAO-2026.xlsx'
+        tdao.write_bytes(b'classeur')
+        tdsp_folder = root / 'Suivi' / 'Archives' / '2025' / 'TDSP'
+        tdsp_folder.mkdir(parents=True)
+        tdsp = tdsp_folder / 'TDSP-2025.xls'
+        tdsp.write_bytes(b'classeur')
+        offer = root / 'Offre 007.pdf'
+        offer.write_bytes(b'offre')
+        matches = project_workbooks(root)
+        self.assertEqual(Path(matches['tdao']), tdao)
+        self.assertEqual(Path(matches['tdsp']), tdsp)
+        self.assertEqual(Path(matches['offer']), offer)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Analyse locale des fichiers Windows')
+    def test_project_workbooks_prefers_the_closest_then_the_newest_file(self):
+        from project_workstation import project_workbooks
+
+        root = Path(self.folder.name) / 'AIRB26LTI743372-A - Choix'
+        (root / 'BE').mkdir(parents=True)
+        oldest = root / 'TDAO-001.xlsx'
+        oldest.write_bytes(b'ancien')
+        os.utime(oldest, (1000, 1000))
+        newest = root / 'TDAO-002.xlsx'
+        newest.write_bytes(b'recent')
+        os.utime(newest, (2000, 2000))
+        deeper = root / 'BE' / 'TDAO-003.xlsx'
+        deeper.write_bytes(b'tres recent')
+        os.utime(deeper, (3000, 3000))
+        self.assertEqual(Path(project_workbooks(root)['tdao']), newest)
+
     @unittest.skipUnless(sys.platform == 'win32', 'Explorateur Windows')
     def test_agent_opens_allowed_project_paths_only_on_the_client(self):
         root = Path(self.folder.name) / 'documents'

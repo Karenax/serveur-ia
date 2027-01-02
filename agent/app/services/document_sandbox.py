@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 EXTRACTION_TIMEOUT_SECONDS = 90
 EXTRACTION_MEMORY_BYTES = 1024**3
 MAX_RESULT_BYTES = 16 * 1024**2
+# Lecture d'un fichier local du dossier projet : ce n'est pas un envoi de document.
+# La limite d'import ne s'y applique donc pas ; le confinement, l'intégrité de la
+# copie, la durée, la mémoire et la taille du résultat restent bornés ci-dessous.
+UNMETERED_KINDS = ('project_folder',)
 
 
 def extract(path, filename, kind, *, python=None):
@@ -29,7 +33,7 @@ def extract(path, filename, kind, *, python=None):
                            timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
         with Path(path).open('rb') as original, source.open('xb') as staged:
             size = os.fstat(original.fileno()).st_size
-            if size > DOCUMENT_IMPORT_BYTES:
+            if kind not in UNMETERED_KINDS and size > DOCUMENT_IMPORT_BYTES:
                 raise ValueError('Le document dépasse la limite de traitement.')
             remaining = size
             while remaining:
@@ -62,7 +66,7 @@ def extract(path, filename, kind, *, python=None):
             raise ValueError('Réponse du lecteur de document invalide.')
         if not response.get('ok'):
             raise ValueError(response.get('error') or 'Document illisible ; original conservé')
-        expected = dict if kind == 'pdf_info' else list
+        expected = dict if kind in ('pdf_info', 'project_folder') else list
         if not isinstance(response.get('items'), expected):
             raise ValueError('Résultat du lecteur de document invalide.')
         if kind == 'mail_image':
@@ -97,6 +101,9 @@ def worker(request):
     if request['kind'] == 'cdc':
         from backend.app.services.cdc_extraction import _extract_document_local
         items = [asdict(page) for page in _extract_document_local(Path(request['path']), request['filename'])]
+    elif request['kind'] == 'project_folder':
+        from backend.app.services.project_folder_reader import _extract_local
+        items = _extract_local(Path(request['path']), request['filename'])
     elif request['kind'] == 'library':
         from .library_extraction import _extract_local
         items = _extract_local(Path(request['path']), request['filename'])

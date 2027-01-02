@@ -184,6 +184,57 @@ class AgentServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'document_roots'):
                 service_configuration(home)
 
+    def test_folder_scan_roots_are_explicit_read_only_server_side_roots(self):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
+            home = Path(folder)
+            roots = [str(home / 'partage')]
+            (home / 'project-service.json').write_text(json.dumps({
+                'data': str(home / 'data'), 'python': str(home / 'python.exe'),
+                'folder_scan_roots': roots,
+            }), encoding='utf-8')
+            observed = service_configuration(home)
+            self.assertEqual(json.loads(observed['document_settings']['AGENT_FOLDER_SCAN_ROOTS']), roots)
+            service = AgentService(None, **observed)
+            (home / 'data/logs').mkdir(parents=True)
+            with patch.object(service, 'preflight', return_value={}), patch('agent_service.private_directory'), patch(
+                'agent_service.subprocess.Popen', side_effect=OSError('fixture intercepts process creation')
+            ) as start:
+                with self.assertRaisesRegex(OSError, 'fixture intercepts'):
+                    service._start()
+            env = start.call_args.kwargs['env']
+            self.assertEqual(json.loads(env['AGENT_FOLDER_SCAN_ROOTS']), roots)
+            self.assertEqual(env['AGENT_PROJECT_FILES_ON_CLIENT'], '1')
+
+            os.environ['AGENT_FOLDER_SCAN_ROOTS'] = json.dumps([str(home / 'autre')])
+            self.assertEqual(json.loads(service_configuration(home)['document_settings']
+                                        ['AGENT_FOLDER_SCAN_ROOTS']), [str(home / 'autre')])
+            del os.environ['AGENT_FOLDER_SCAN_ROOTS']
+            for invalid in ('partage', ['partage/A100'], [''], [1], None):
+                (home / 'project-service.json').write_text(json.dumps({
+                    'data': str(home / 'data'), 'python': str(home / 'python.exe'),
+                    'folder_scan_roots': invalid}), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'folder_scan_roots'):
+                    service_configuration(home)
+
+    def test_preflight_refuses_scan_roots_overlapping_the_client_storage(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            home = Path(directory).resolve()
+            for name in ('brain', 'erp', 'storage', 'clients'):
+                (home / name).mkdir()
+            for name in ('brain/project_brain.db', 'erp/minipilot.db', 'python.exe'):
+                (home / name).touch()
+            service = AgentService(None, home, home / 'python.exe', document_settings={
+                'AGENT_DOCUMENT_PROJECT_ROOT': json.dumps(str(home / 'clients')),
+                'AGENT_FOLDER_SCAN_ROOTS': json.dumps([str(home / 'clients' / 'A100')]),
+            })
+            with self.assertRaisesRegex(ValueError, 'dossiers distincts'):
+                service.preflight()
+            service.document_settings['AGENT_FOLDER_SCAN_ROOTS'] = json.dumps([str(home / 'partage')])
+            with patch('agent_service.ROOT', home):
+                self.assertEqual(service.preflight(), {
+                    'PYTHONPATH': os.pathsep.join((str(home / 'agent'), str(home / 'shared'))),
+                })
+
     def test_meeting_activation_preserves_existing_options(self):
         store = SimpleNamespace(agent_bridge=object())
         service = AgentService(store, '.', '.')

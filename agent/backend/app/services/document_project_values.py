@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from ..models import Project
 from ..project_identity_models import ProjectMember, ProjectPerson, ProjectProfile, ProjectReference
+from .document_evidence_values import evidence_values
 from .document_template_catalogue import catalogue
 from .planning_revision import revision
 from .project_identity import _project
@@ -39,10 +40,13 @@ def project_values(db, project_id, *, overrides=None):
     warnings = []
     manager = None
     if profile:
+        # One stored contact proves neither role: keep the general responsible
+        # field only, and never copy it into the buyer and technical contacts.
         for key, attribute in (('description', 'description'), ('client_reference', 'client_reference'),
-                ('equipment_number', 'equipment_number'), ('client_responsible', 'client_contact'),
-                ('client_requester', 'client_contact')):
+                ('equipment_number', 'equipment_number'), ('client_responsible', 'client_contact')):
             assign(key, getattr(profile, attribute), kind='project_profile', record_id=project_id, attribute=attribute)
+        if (profile.client_contact or '').strip():
+            warnings.append('client_contact_role_unverified')
         if profile.client_id:
             client = db.get(ProjectReference, profile.client_id)
             if client and client.kind == 'client':
@@ -73,6 +77,16 @@ def project_values(db, project_id, *, overrides=None):
         assign('project_manager_full_name', name, kind='person', record_id=manager.id, attribute='first_name+last_name')
         if not manager.active:
             warnings.append('responsible_archived')
+    evidence = evidence_values(db, project_id)
+    for key, value in evidence['values'].items():
+        if key in values and not values[key].strip():
+            detail = evidence['origins'][key]
+            values[key] = value
+            origins[key] = {'kind': 'document_evidence', 'record_id': detail['artifact_id'],
+                            'attribute': detail['rule']}
+    for warning in evidence['warnings']:
+        if warning not in warnings:
+            warnings.append(warning)
     assign('today', date.today().strftime('%d/%m/%Y'), kind='server_date', record_id=None, attribute='local_date')
     for key, value in overrides.items():
         values[key] = value

@@ -1351,6 +1351,35 @@ def test_due_project_that_waited_longer_for_the_engine_goes_first(stores):
     assert worker._reserve(claim, stores.clock.now)[0] == "reserved"
 
 
+def test_delta_reset_leaves_an_archived_project_schedule_in_the_future(stores):
+    later = stores.clock.now() + 3600
+    with stores.erp() as db:
+        db.add(Project(id="erp-archived", code="ARCH-1", title="Affaire archivée", status="archived"))
+        db.add(ProjectAutonomyState(project_id="erp-archived", mode="observe", status="ready",
+                                    next_due=later))
+        db.commit()
+    worker.notify_delta()
+    assert not worker.process_next(stores.clock.now)
+    with stores.erp() as db:
+        row = db.get(ProjectAutonomyState, "erp-archived")
+        assert row.next_due == later
+        assert db.scalar(select(func.count(ProjectAutonomyEngineSlice.started_at))) == 0
+
+
+def test_claim_still_never_selects_an_archived_project(stores):
+    now = stores.clock.now()
+    with stores.erp() as db:
+        db.add(Project(id="erp-archived", code="ARCH-2", title="Affaire archivée", status="archived"))
+        db.add(ProjectAutonomyState(project_id="erp-archived", mode="observe", status="ready",
+                                    next_due=now))
+        db.commit()
+    assert worker.claim_due(now) is None
+    assert not worker.process_next(stores.clock.now)
+    with stores.erp() as db:
+        assert db.get(ProjectAutonomyState, "erp-archived").lease_until == 0
+        assert db.scalar(select(func.count(ProjectAutonomyNote.revision))) == 0
+
+
 def test_unavailable_model_keeps_the_last_complete_note_and_reports_new_work(stores, monkeypatch):
     stores.add_source("original")
     command(stores, "policy", 0, "observe")
@@ -1562,6 +1591,184 @@ def test_brief_uses_late_verified_evidence_and_allows_a_structured_explanation()
         project_brief.clean("La livraison est prévue le 22.", evidence)
 
 
+def test_brief_asks_for_a_complete_brief_without_imposing_themes():
+    from backend.app.services import project_brief
+
+    note = {"metrics": {}, "coverage": {},
+            "sections": [{"kind": "facts", "items": [
+                {"kind": "facts", "quote": "Le lot M74 est conforme à la commande."}]}]}
+    messages = project_brief.prompt(note, "2026-12-16")
+    request = messages[-1]["content"]
+    assert "bilan opérationnel complet" in request
+    assert "sans en choisir un seul" in request
+    assert "en premier" not in request
+    rules = messages[0]["content"]
+    # No theme, method or conclusion is prescribed: the reading stays free.
+    for imposed in ("Rapproche-la ligne par ligne", "reprends le numéro de ligne",
+                    "Vérifie la conformité par lot", "Appuie la livraison",
+                    "Indique les éléments manquants", "Pour le cahier des charges",
+                    "Pour les retards", "liste de contrôle"):
+        assert imposed not in rules, imposed
+    # Confidentiality and milestone policy are unchanged.
+    for expected in ("aucune date de jalon", "politique 11", "preuves manquantes",
+                     "avancement réel", "ni prix", "informations personnelles"):
+        assert expected in rules
+
+
+def test_brief_audits_autonomously_with_optional_examples_and_questions():
+    from backend.app.services import project_brief
+
+    note = {"metrics": {}, "coverage": {},
+            "sections": [{"kind": "facts", "items": [
+                {"kind": "facts", "quote": "Le lot M74 est conforme à la commande."}]}],
+            "delivery_summary": {"livres": 2, "restant": 1}}
+    messages = project_brief.prompt(note, "2026-12-16")
+    rules = messages[0]["content"]
+    # Free choice of axes, methods and conclusions: no imposed exhaustive list.
+    assert "auditeur autonome" in rules
+    assert "sans qu'aucune liste de sujets te soit imposée" in rules
+    # The themes to audit are deduced from the evidence, never from examples.
+    assert "contenu objectif" in rules and "critères de réussite" in rules
+    assert "périmètre" in rules and "structure" in rules
+    assert ("quels que soient le nom, l'ordre, la mise en page, les unités, le secteur "
+            "et le vocabulaire") in rules
+    assert "aucun domaine ne t'est imposé" in rules
+    for example in ("LOP", "essais", "conformité"):
+        assert example not in rules, example
+    # Pre-computed aggregates are cues to verify, never an authority.
+    assert "indices à vérifier, pas une autorité" in rules
+    assert "les recalculer" in rules and "les contester" in rules
+    assert "toutes les pièces disponibles" in rules
+    # Neither required nor forbidden: a question stays a free choice.
+    assert "sans y être tenu" in rules
+    assert "Ne pose aucune question" not in rules
+    # No phase is presupposed, and no other phase is deduced.
+    assert "phase estimée" in rules and "phase fournie" not in rules
+    # Confidentiality and milestone policy are unchanged.
+    assert "aucune date de jalon" in rules and "politique 11" in rules
+    assert "ni prix" in rules and "informations personnelles" in rules
+    # One free answer: no delivery preamble and no imposed conclusion. Kiara can
+    # contest the dossier, including its own previous reading, and go further.
+    assert "préambule" not in rules
+    assert "Conteste toute conclusion du dossier" in rules
+    assert "diagnostic" in rules and "changer la décision" in rules
+    assert "périmètre" in rules and "limites" in rules
+
+
+def test_brief_without_excerpts_but_with_delivery_is_not_a_file_to_open():
+    from backend.app.services import project_brief
+
+    opening = "Je pilote ce projet et je n'ai pas encore renseigné le dossier."
+    empty = {"metrics": {}, "coverage": {}, "sections": []}
+    assert project_brief.prompt(empty, "2026-12-16")[-1]["content"].startswith(opening)
+    # A delivery aggregate without any quotation still holds facts to audit.
+    note = {**empty, "delivery_summary": {"livres": 3, "restant": 1, "lots": ["M74"]}}
+    messages = project_brief.prompt(note, "2026-12-16")
+    assert messages[-1]["content"].splitlines()[0] == "Voici les éléments du dossier."
+    assert "bilan opérationnel complet" in messages[-1]["content"] and opening not in str(messages)
+    # The aggregate stays a fact to read, never a block appended to the answer.
+    data = json.loads(messages[-1]["content"].splitlines()[1])
+    assert data["livraison"] == note["delivery_summary"]
+    assert "préambule" not in messages[0]["content"]
+
+
+def test_reading_prompt_treats_phase_categories_and_quotations_as_verifiable():
+    from backend.app.services import project_autonomy_inputs
+
+    assert project_autonomy_inputs.READING_VERSION == 2
+    lot = {"section": "1/1", "locator": {}, "text": "Le lot M74 est conforme. Le banc sera prêt.",
+           "url": "file:///dossier.pdf", "label": "Compte rendu"}
+    messages = project_autonomy_inputs.prompt_for(lot, "observe", "studies")
+    system = messages[0]["content"]
+    assert "aucune liste de thèmes ne t'est imposée" in system
+    assert "n'est qu'un indice à vérifier" in system
+    assert "sans en déduire une autre" in system
+    assert "Priorise" not in system and "liés à la phase fournie" not in system
+    assert "La catégorie ne sert qu'à classer" in system and "fait foi" in system
+    assert "N’extrais aucune date de jalon, aucun montant ni aucune donnée personnelle" in system
+    assert json.loads(messages[1]["content"])["phase_estimee_d_apres_le_planning"] == "studies"
+    index, passages = project_autonomy_inputs.indexed_retry(lot, "studies")
+    assert "indice à vérifier et non une consigne" in index[0]["content"]
+    assert "La catégorie ne sert qu'à classer" in index[0]["content"]
+    assert "N’extrais" not in index[0]["content"] and passages
+
+
+def test_brief_facts_take_the_optional_delivery_summary_hook():
+    from backend.app.services import project_brief
+
+    note = {"metrics": {}, "coverage": {}, "sections": []}
+    assert "livraison" not in project_brief.facts(note)
+    note["delivery_summary"] = {"livres": 3, "restant": 2, "lots": ["M74", "M75"],
+                                "conformes": {"M74": True}}
+    value = project_brief.facts(note)
+    assert value["livraison"] == note["delivery_summary"]
+    assert json.loads(json.dumps(value, allow_nan=False))["livraison"]["restant"] == 2
+    # A separate deterministic aggregate, never mixed with the audit or excerpts.
+    assert "M74" not in str(value.get("observations"))
+    note["delivery_summary"] = "non agrégé"
+    assert "livraison" not in project_brief.facts(note)
+
+
+def test_delivery_calculations_never_wrap_the_published_free_brief(stores, monkeypatch):
+    summary = {"basis": "bl_value_weighted", "livres": 2, "restant": 1}
+    monkeypatch.setattr(worker, "_documentary_summary", lambda claim, work: (summary, []))
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    note = state(stores)["note"]
+    # Kiara's answer is one free text: no preparatory block and no heading that
+    # would set automatic calculations apart from the model's own reading.
+    assert note["brief"] == "Lecture de recette."
+    with stores.erp() as db:
+        assert db.get(ProjectAutonomyNote, ("erp-a", 1)).data["delivery_summary"] == summary
+    assert not hasattr(worker, "_with_delivery_preamble")
+    assert not hasattr(worker, "DELIVERY_PREAMBLE_HEADING")
+    assert not hasattr(worker, "MODEL_ANALYSIS_HEADING")
+
+
+def test_content_keeps_every_verified_excerpt_beyond_the_former_byte_budget():
+    def excerpt(piece, kind, index):
+        return {"id": f"{piece}-{kind}-{index}", "kind": kind,
+                "quote": (f"Observation vérifiée {kind} numéro {index} de la pièce {piece}, "
+                          "avec ses réserves et la suite des essais à rapprocher du dossier. ") * 4,
+                "proof": {"artifact_id": piece, "label": f"Pièce {piece}"}}
+
+    plan = {"a": {"facts": 120}, "b": {"decisions": 2, "risks": 2}, "c": {"actions": 3}}
+    keys, results = [], {}
+    for piece, themes in plan.items():
+        for kind, count in themes.items():
+            for index in range(count):
+                key = f"{piece}-{kind}-{index}"
+                keys.append(key)
+                results[key] = {"valid": True, "items": [excerpt(piece, kind, index)]}
+    observation = {
+        "metrics": {"task_total": 0, "task_done": 0, "blocked": 0, "overdue": 0,
+                    "consumed_hours": None, "budget_hours": None, "remaining_hours": None,
+                    "current_milestone": None, "next_deadline": None, "source_health": {}},
+        "refs": [], "targets": [],
+        "inventory": {"pieces": {"total": 3, "complete": True, "pages": 1},
+                      "targets": {"total": 0, "complete": True, "pages": 0}},
+        "limited": False, "mode": "observe", "today": "2026-12-16",
+        "families": ["planning", "operations", "documents"],
+        "policy_version": worker.inputs.POLICY_VERSION,
+        "business_audit": {"phase": {"id": "unknown", "label": "Inconnue"}, "checks": [],
+                           "families": ["planning", "operations", "documents"], "limited": False},
+    }
+    content = worker._content({"observation": observation, "keys": keys, "results": results,
+                               "gateway": True})
+    included = [item for section in content["sections"] for item in section["items"]]
+    # Nothing is dropped any more: no byte budget, no omitted count, no reordering
+    # meant to evict an excerpt that was already verified against its proof.
+    assert len(included) == len(keys)
+    assert sum(len(json.dumps(item, ensure_ascii=False).encode()) + 2
+               for item in included) > 48 * 1024
+    assert "omitted_excerpts" not in content["coverage"]
+    assert content["coverage"]["limited"] is False
+    assert content["coverage"]["processed"] == len(keys)
+    assert {item["proof"]["artifact_id"] for item in included} == {"a", "b", "c"}
+    assert {"facts", "decisions", "risks", "actions"} <= {item["kind"] for item in included}
+    assert not hasattr(worker, "NOTE_EXCERPT_BYTES") and not hasattr(worker, "_selection_order")
+
+
 def test_followup_recalls_the_full_relevant_answer_from_before_the_last_six(stores):
     command(stores, "policy", 0, "observe")
     tick(stores)
@@ -1580,6 +1787,32 @@ def test_followup_recalls_the_full_relevant_answer_from_before_the_last_six(stor
             reading = api.conversation_reading(db, brain, "erp-a", query="Quelle exception pour le lot électrique ?")
     assert reading["reponses"][0]["reponse"] == old_answer
     assert exception in reading["reponses"][0]["reponse"][400:]
+
+
+def test_answers_keep_a_first_reply_beyond_32_kib_and_the_following_ones(stores):
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    long_answer = "Compte rendu de réunion. " * 2000
+    assert len(long_answer.encode()) > 32 * 1024
+    replies = [long_answer, "Précision sur les essais.",
+               "Le lot électrique reste livrable le 18.",
+               "La réserve de peinture est levée.",
+               "Le planning de réception reste tenu."]
+    with stores.erp() as db:
+        for index, answer in enumerate(replies):
+            db.add(ProjectAutonomyQuestion(
+                project_id="erp-a", key=hashlib.sha256(f"reply-{index}".encode()).hexdigest(),
+                revision=1, detected=True,
+                data={"status": "resolved", "kind": "declaration", "answered_at": 100 - index,
+                      "answer": answer, "text": f"Point {index}"}))
+        db.commit()
+        with stores.brain() as brain:
+            reading = api.conversation_reading(db, brain, "erp-a")
+    found = [item["reponse"] for item in reading["reponses"] if item["reponse"] in replies]
+    # The verified first reply alone exceeds the former budget, yet nothing is
+    # truncated nor hidden behind it: ranking and order are preserved.
+    assert found[0] == long_answer
+    assert found == replies
 
 
 def test_brief_rechecks_project_before_commit(stores, monkeypatch):
@@ -1736,6 +1969,11 @@ def test_indexed_retry_uses_only_original_passages():
     text = "Le client demande la reprise du dossier.\nLe plan sera revu en atelier."
     messages, passages = worker.inputs.indexed_retry({"text": text}, "unknown")
     assert len(messages) == 2
+    assert passages == ["Le client demande la reprise du dossier.", "Le plan sera revu en atelier."]
+    # A long line is offered whole, never cut at an arbitrary length.
+    row = "M74\tLivré\t" + "Observation détaillée du contrôle " * 12 + "Statut : clôturé."
+    _, long_passages = worker.inputs.indexed_retry({"text": row}, "unknown")
+    assert len(long_passages) == 1 and long_passages[0] == row and len(long_passages[0]) > 220
     proof = {"artifact_id": "a", "text": text}
     for index in (-1, 2, True, "1"):
         with pytest.raises(worker.inputs.InvalidResult):
@@ -1746,24 +1984,91 @@ def test_indexed_retry_uses_only_original_passages():
     assert result[0]["quote"] == "Le plan sera revu en atelier."
 
 
-def test_quote_is_verified_in_the_whole_read_passage_and_stays_displayable():
+def test_quote_is_verified_against_the_source_without_a_length_bound():
     text = "préambule " * 5000 + "Le lot électrique est reporté au 15 janvier 2027." + " suite " * 5000
     proof = {"artifact_id": "att-a", "text": text}
     quote = "Le lot électrique est reporté au 15 janvier 2027."
     raw = json.dumps({"items": [{"kind": "facts", "quote": quote}]})
     items = worker.inputs.checked_selection(raw, proof, text)
     assert items and items[0]["quote"] == quote
-    too_long = json.dumps({"items": [{"kind": "facts", "quote": "x" * (worker.inputs.MAX_QUOTE + 1)}]})
-    with pytest.raises(worker.inputs.InvalidResult):
-        worker.inputs.checked_selection(too_long, proof, "x" * (worker.inputs.MAX_QUOTE + 1))
+    # A long but informative sentence is kept whole: the former 220-character
+    # ceiling is gone and the exact source text is returned.
+    long_quote = ("La réunion du 15 janvier 2027 confirme que le lot électrique reste livrable "
+                  "sous réserve de la levée des observations du contrôle, " * 4 + "et que les essais sont reportés.")
+    assert len(long_quote) > 220
+    long_text = "Compte rendu de réunion.\n" + long_quote + "\nFin du compte rendu."
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "facts", "quote": long_quote}]}),
+        {**proof, "text": long_text}, long_text)
+    assert items[0]["quote"] == long_quote
+    # A short, informative excerpt is accepted without an arbitrary minimum.
+    short_text = "Statut : bloqué."
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "risks", "quote": "Statut : bloqué."}]}),
+        {**proof, "text": short_text}, short_text)
+    assert items[0]["quote"] == "Statut : bloqué."
     stray = json.dumps({"items": [{"kind": "facts", "quote": "citation absente du passage"}]})
     with pytest.raises(worker.inputs.InvalidResult):
         worker.inputs.checked_selection(stray, proof, text)
+    # One unverifiable excerpt refuses the reading instead of being dropped.
+    mixed = json.dumps({"items": [{"kind": "facts", "quote": quote},
+                                  {"kind": "facts", "quote": "citation absente du passage"}]})
+    with pytest.raises(worker.inputs.InvalidResult):
+        worker.inputs.checked_selection(mixed, proof, text)
     with_dates = json.dumps({"items": [{"kind": "facts", "quote": quote}],
                              "dates": [{"target": "1", "field": "forecast_date", "date": "2026-12-14",
                                         "quote": quote}]})
     with pytest.raises(worker.inputs.InvalidResult):
         worker.inputs.checked_selection(with_dates, proof, text)
+
+
+def test_spreadsheet_excerpt_keeps_the_whole_row_with_observations_and_status():
+    row = ("M74\tLivré\tConforme après réserves\t" + "Observation détaillée du contrôle " * 10
+           + "Statut : clôturé.")
+    other = "M75\tEn cours\tEssais à planifier\tRien à signaler\tStatut : ouvert."
+    text = "Lot\tÉtat\tObservation\n" + row + "\n" + other
+    proof = {"artifact_id": "att-lop", "text": text}
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "actions", "quote": "M74\tLivré"}]}), proof, text)
+    assert items[0]["quote"] == row
+    assert len(items[0]["quote"]) > 220
+    assert "Observation détaillée" in items[0]["quote"] and "Statut : clôturé." in items[0]["quote"]
+    # The second row is untouched by the expansion of the first one.
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "facts", "quote": "Statut : ouvert."}]}), proof, text)
+    assert items[0]["quote"] == other
+
+
+def test_quote_keeps_source_spacing_and_does_not_widen_an_ambiguous_row():
+    text = "Compte rendu.\nLe lot M74 est conforme. \nSuite."
+    proof = {"artifact_id": "att-a", "text": text}
+    # The trailing space of an exact quotation belongs to the source: keep it.
+    exact = "Le lot M74 est conforme. "
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "facts", "quote": exact}]}), proof, text)
+    assert items[0]["quote"] == exact
+    # Several identical occurrences: the verified quote is kept as it is rather
+    # than widened to whichever full row came first.
+    row = "M74\tLivré\tStatut : clôturé."
+    repeated = row + "\nSection intermédiaire.\n" + row
+    items = worker.inputs.checked_selection(
+        json.dumps({"items": [{"kind": "actions", "quote": "M74\tLivré"}]}),
+        {**proof, "text": repeated}, repeated)
+    assert items[0]["quote"] == "M74\tLivré"
+
+
+def test_lot_overlap_is_the_previous_line_or_sentence_within_transport_bounds():
+    long_line = "Ligne de LOP avec ses observations et son statut : " + "réserve ouverte " * 30
+    previous = "Section précédente du compte rendu.\n" + long_line
+    overlap = worker.inputs.preceding_context(previous)
+    # The whole preceding line is re-offered, beyond the old 220-character quote
+    # size, because a verified quotation is not a transport boundary.
+    assert overlap == long_line.rstrip() and len(overlap) > 220
+    assert worker.inputs.preceding_context("Première phrase. Dernière phrase.") == "Dernière phrase."
+    assert worker.inputs.preceding_context("") == ""
+    assert worker.inputs.preceding_context("x" * (worker.inputs.OVERLAP_CHARS + 1)) == ""
+    lots = worker.inputs.proof_lots({"text": ("Ligne complète du compte rendu.\n" * 900)})
+    assert worker.inputs.preceding_context(lots[1]["text"]).endswith("Ligne complète du compte rendu.")
 
 
 @pytest.mark.parametrize("count", [3072, 3073])

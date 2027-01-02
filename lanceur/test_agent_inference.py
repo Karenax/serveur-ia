@@ -33,10 +33,13 @@ class AgentInferenceTests(unittest.TestCase):
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 requests.append(payload)
-                body = json.dumps({'choices': [{'message': {'role': 'assistant', 'content': 'ok'},
-                                                  'finish_reason': 'stop'}]}).encode()
+                content_type, body = getattr(self.server, 'reply', None) or (
+                    'application/json',
+                    json.dumps({'choices': [{'message': {'role': 'assistant', 'content': 'ok'},
+                                             'finish_reason': 'stop'}]}).encode(),
+                )
                 self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -121,6 +124,46 @@ class AgentInferenceTests(unittest.TestCase):
         self.assertEqual(self.call('POST', '/v1/project-progress/completions', payload)[0], 200)
         self.assertEqual(self.requests[-1]['messages'][0]['content'], body)
         self.assertEqual(self.requests[-1]['max_tokens'], 1024)
+
+    def test_extraction_reply_above_the_old_reply_cap_reaches_the_worker(self):
+        content = 'Synthèse vérifiée. ' * 6000
+        reply = json.dumps({'choices': [{'message': {'role': 'assistant', 'content': content},
+                                         'finish_reason': 'stop'}]}, ensure_ascii=False).encode()
+        self.assertGreater(len(reply), 64 * 1024)
+        self.engine.reply = ('application/json', reply)
+        try:
+            status, body = self.call('POST', '/v1/project-progress/completions', {
+                'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'Fixture'}],
+                'max_tokens': 1024})
+        finally:
+            self.engine.reply = None
+        self.assertEqual(status, 200)
+        self.assertEqual(body['choices'][0]['message']['content'], content)
+        self.assertEqual(self.requests[-1]['max_tokens'], 1024)
+
+    def test_streamed_extraction_above_the_old_reply_cap_is_forwarded_whole(self):
+        answer = 'La livraison est confirmée. ' * 6000
+        stream = (b'data: ' + json.dumps({'choices': [{'delta': {'content': answer}}]},
+                                         ensure_ascii=False).encode() + b'\n\n'
+                  + b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                  + b'data: [DONE]\n\n')
+        self.assertGreater(len(answer.encode()), 64 * 1024)
+        self.engine.reply = ('text/event-stream', stream)
+        connection = http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=10)
+        try:
+            connection.request('POST', '/v1/project-progress/completions', json.dumps({
+                'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'Fixture'}],
+                'max_tokens': 1024, 'stream': True}).encode(), {
+                'Authorization': 'Bearer ' + self.store.agent_inference_token,
+                'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            received = response.read()
+        finally:
+            connection.close()
+            self.engine.reply = None
+        self.assertEqual(response.status, 200)
+        self.assertIn(answer.encode(), received)
+        self.assertIn(b'[DONE]', received)
 
     def test_long_analysis_yields_to_an_interactive_request_using_the_same_service(self):
         from scheduler import Scheduler

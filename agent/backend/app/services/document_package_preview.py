@@ -294,10 +294,92 @@ def _alternate_branch(node, parents):
     return None
 
 
-def _parallel_bookmarks(entries, parents):
+def _parallel_branches(entries, parents):
     branches = [item['branch'] for item in entries]
     return (len(entries) > 1 and None not in branches and len(set(branches)) == len(entries)
             and len({parents[branch] for branch in branches}) == 1)
+
+
+def _parallel_bookmarks(entries, parents):
+    return _parallel_branches(entries, parents)
+
+
+# Strict paragraph fallbacks, only used when every mapped bookmark of the
+# template is absent. The label itself is never rewritten: only the value that
+# follows the single separating space is replaced. A short purely numeric value
+# is refused for manufacturing_specification: it is a serial number, not a
+# tooling number ("numéro d'outillage").
+LABEL_FALLBACKS = {
+    'ce_request': ({'label': 'N° d’affaire', 'prefixes': ('N° d’affaire :', "N° d'affaire :"),
+                    'field': 'project_code', 'value': r'[A-Za-z0-9][A-Za-z0-9 ._/\-]{0,79}',
+                    'empty': True},),
+    'user_manual': ({'label': 'Objet', 'prefixes': ('Objet :',), 'field': 'description',
+                     'value': r'[^\x00-\x08\x0b\x0c\x0e-\x1f]{1,2000}', 'empty': False},),
+}
+_FIELD_TAGS = frozenset({f'{{{W}}}fldChar', f'{{{W}}}instrText', f'{{{W}}}fldSimple'})
+_BOOKMARK_TAGS = frozenset({f'{{{W}}}bookmarkStart', f'{{{W}}}bookmarkEnd'})
+
+
+def _label_match(text, rule):
+    """Accept only the label followed by exactly one space and a bounded value."""
+    for prefix in rule['prefixes']:
+        if not text.startswith(prefix + ' '):
+            continue
+        value = text[len(prefix) + 1:]
+        if not value:
+            return (prefix, '') if rule['empty'] else None
+        if re.fullmatch(rule['value'], value):
+            return prefix, value
+    return None
+
+
+def _paragraphs(xml, parents):
+    """Paragraph text and structure, without touching any other Word content."""
+    result = []
+    for node in xml.iter(f'{{{W}}}p'):
+        texts, complex_ = [], False
+        for descendant in node.iter():
+            if descendant.tag == f'{{{W}}}t':
+                texts.append(descendant)
+            elif descendant.tag in _FIELD_TAGS or descendant.tag in _BOOKMARK_TAGS:
+                complex_ = complex_ or descendant.tag in _FIELD_TAGS
+        ancestor = parents.get(node)
+        while ancestor is not None and ancestor.tag != f'{{{W}}}body':
+            if ancestor.tag in _FIELD_TAGS:
+                complex_ = True
+                break
+            ancestor = parents.get(ancestor)
+        result.append({'node': node, 'texts': texts,
+                       'text': ''.join(item.text or '' for item in texts),
+                       'complex': complex_, 'branch': _alternate_branch(node, parents),
+                       'parent': parents.get(node),
+                       'bookmarks': any(item.tag in _BOOKMARK_TAGS for item in node.iter())})
+    return result
+
+
+def _label_findings(xml, parents, document_id):
+    """Return evidence for strict label fallbacks; ambiguity stays blocking."""
+    findings = []
+    paragraphs = _paragraphs(xml, parents)
+    for rule in LABEL_FALLBACKS.get(document_id, ()):
+        candidates = []
+        for paragraph in paragraphs:
+            match = _label_match(paragraph['text'], rule)
+            if match:
+                candidates.append({**paragraph, 'prefix': match[0], 'value': match[1]})
+        if not candidates:
+            continue
+        reasons = []
+        if any(item['complex'] for item in candidates):
+            reasons.append('label_field')
+        if any(item['bookmarks'] for item in candidates):
+            reasons.append('label_bookmark_conflict')
+        if len(candidates) > 1 and (not _parallel_branches(candidates, parents)
+                                    or len({item['text'] for item in candidates}) != 1):
+            reasons.append('label_ambiguous')
+        findings.append({'field': rule['field'], 'label': rule['label'], 'paragraphs': candidates,
+                         'value': candidates[0]['value'], 'reasons': reasons})
+    return findings
 
 
 def _word(package, spec, values):
@@ -337,6 +419,8 @@ def _word(package, spec, values):
             found[bookmark['name']].append({**bookmark, 'end': position})
     if opened:
         raise ValueError('Signet Word non terminé')
+    fallback = not any(found[target] for target, _ in spec['bookmarks'])
+    findings = _label_findings(xml, parents, spec['id']) if fallback else []
     selected = [(target, entry) for target, _ in spec['bookmarks']
                 if len(entries := found[target]) == 1 or _parallel_bookmarks(entries, parents)
                 for entry in entries]
@@ -358,7 +442,13 @@ def _word(package, spec, values):
                         'available': not reasons,
                         'existing_value': ' / '.join(dict.fromkeys(''.join(item['text']) for item in entries)),
                         'proposed_value': values.get(field, ''), 'blockers': reasons})
-    blockers = []
+    for finding in findings:
+        reports.append({'kind': 'label', 'target': finding['label'], 'field': finding['field'],
+                        'present': True, 'available': not finding['reasons'],
+                        'existing_value': finding['value'],
+                        'proposed_value': values.get(finding['field'], ''),
+                        'blockers': list(finding['reasons'])})
+    blockers = sorted({code for finding in findings for code in finding['reasons']})
     if 'word/settings.xml' in package.names:
         settings = package.xml('word/settings.xml')
         if settings.find(f'{{{W}}}documentProtection') is not None:
@@ -380,6 +470,16 @@ def preview_package(source, document_id, values):
         if spec['format'] in {'DOCX', 'XLSX'} and package.macro_parts:
             raise ValueError('Macros incompatibles avec le format de la trame')
         part, sheet, targets, blockers = (_spreadsheet if spreadsheet else _word)(package, spec, values)
+        if spec['id'] == 'manufacturing_specification':
+            # A bare three-digit value is a short serial number, never a tooling
+            # number; refuse the ambiguity instead of printing a wrong identity.
+            equipment = values.get('equipment_number', '').strip()
+            if re.fullmatch(r'[0-9]{3}', equipment):
+                blockers.append('short_serial_number_not_equipment_number')
+                for target in targets:
+                    if target['field'] == 'equipment_number':
+                        target['available'] = False
+                        target['blockers'] = [*target['blockers'], 'short_serial_number_not_equipment_number']
         if any(name.casefold().startswith('_xmlsignatures/') for name in package.names):
             blockers.append('signed_package')
         mapped = {target['field'] for target in targets}

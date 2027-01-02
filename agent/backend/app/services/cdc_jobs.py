@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from app.db_support import utc_iso
-from sqlalchemy import update
+from sqlalchemy import or_, select, update
 
 from ..db import SessionLocal
 from ..models import CdcAnalysisJob, CdcSource, CdcSourcePage, Project
@@ -20,6 +20,17 @@ _queue_lock = threading.RLock()
 # Analyse complète déclenchée par un import exploitable : la seconde lecture
 # IA (verification) fait partie du contrat, y compris après une reprise.
 AUTO_OPTIONS = {"auto": True, "pages_per_batch": 2, "verify": True}
+
+
+def _archived_projects():
+    """Sous-requête des affaires archivées, appliquée avant tout LIMIT."""
+    return select(Project.id).where(Project.status == "archived")
+
+
+def project_archived(db, project_id):
+    """Une affaire archivée ne reçoit aucun traitement automatique."""
+    project = db.get(Project, project_id)
+    return project is not None and project.status == "archived"
 
 
 def wake():
@@ -38,6 +49,7 @@ def describe(job):
 
 
 def enqueue(db, project_id, source_id, options):
+    """Demande explicite du client : elle reste possible sur une affaire archivée."""
     if not db.get(Project, project_id):
         raise HTTPException(404, "Projet introuvable")
     source = db.get(CdcSource, source_id)
@@ -71,8 +83,10 @@ def plan_automatic(db, project_id, source_id, *, has_text=True):
     import ne peut annoncer un succès en laissant une source sans analyse.
     Retourne le job ajouté, ou None si la source ne doit pas être analysée
     (pas de texte exploitable, analyse déjà en attente, en cours ou terminée).
+    Une affaire archivée reste consultable mais ne reçoit aucune analyse
+    automatique ; une demande explicite du client passe par `enqueue`.
     """
-    if not has_text:
+    if not has_text or project_archived(db, project_id):
         return None
     existing = db.query(CdcAnalysisJob).filter_by(
         project_id=project_id, source_id=source_id).all()
@@ -96,6 +110,8 @@ def enqueue_after_import(db, project_id, source_id):
     source = db.get(CdcSource, source_id)
     if not source or source.project_id != project_id or source.status == "failed":
         return None
+    if project_archived(db, project_id):
+        return None
     has_text = db.query(CdcSourcePage.id).filter(
         CdcSourcePage.source_id == source.id,
         func.length(func.trim(CdcSourcePage.extracted_text)) > 0).first()
@@ -108,7 +124,11 @@ def enqueue_after_import(db, project_id, source_id):
 
 
 def recover_interrupted(db):
-    db.query(CdcAnalysisJob).filter_by(status="running").update({"status": "queued", "error": "Reprise après interruption"})
+    """Reprise automatique au démarrage : les affaires archivées restent en l'état."""
+    db.query(CdcAnalysisJob).filter(
+        CdcAnalysisJob.status == "running",
+        CdcAnalysisJob.project_id.not_in(_archived_projects()),
+    ).update({"status": "queued", "error": "Reprise après interruption"}, synchronize_session=False)
     db.commit()
 
 
@@ -116,7 +136,15 @@ def process_next(should_stop=None):
     from ..routers.cdc import brain_ai_settings
     from .cdc_generation import generate_analysis, CdcAnalysisCancelled, CdcAnalysisInterrupted
     with ANALYSIS_LOCK, SessionLocal() as db:
-        job = db.query(CdcAnalysisJob).filter_by(status="queued").order_by(CdcAnalysisJob.created_at, CdcAnalysisJob.id).first()
+        # Le filtre précède le LIMIT : les affaires archivées ne sont ni
+        # analysées automatiquement ni abandonnées dans la file. Les jobs
+        # explicitement demandés par le client restent éligibles.
+        job = db.query(CdcAnalysisJob).filter(
+            CdcAnalysisJob.status == "queued",
+            or_(CdcAnalysisJob.project_id.not_in(_archived_projects()),
+                CdcAnalysisJob.options["auto"].as_boolean().is_not(True),
+                CdcAnalysisJob.options["manual"].as_boolean().is_(True)),
+        ).order_by(CdcAnalysisJob.created_at, CdcAnalysisJob.id).first()
         if job is None:
             return False
         claimed = db.execute(update(CdcAnalysisJob).where(CdcAnalysisJob.id == job.id, CdcAnalysisJob.status == "queued")
@@ -186,6 +214,10 @@ def _change_state(db, project_id, job_id, action):
         options = dict(job.options or {})
         if options.get("auto"):
             options.setdefault("verify", True)
+            if project_archived(db, project_id):
+                # Reprise explicite du client sur une affaire archivée : elle
+                # reste marquée manuelle, la mise en veille ne vise que l'automatique.
+                options["manual"] = True
             job.options = options
     job.updated_at = datetime.now(timezone.utc)
     db.commit()

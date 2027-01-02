@@ -38,8 +38,12 @@
       "label": "Responsable client",
       "edit_scope": "project"
     },
+    "client_buyer": {
+      "label": "Contact achats",
+      "edit_scope": "project"
+    },
     "client_requester": {
-      "label": "Demandeur client",
+      "label": "Demandeur de l'offre",
       "edit_scope": "project"
     },
     "project_manager_trigram": {
@@ -235,7 +239,7 @@
         "description",
         "client_name",
         "client_responsible",
-        "client_requester",
+        "client_buyer",
         "project_manager_trigram"
       ],
       "sheet_name": "Accueil",
@@ -258,7 +262,7 @@
         ],
         [
           "K8",
-          "client_requester"
+          "client_buyer"
         ],
         [
           "K10",
@@ -300,7 +304,7 @@
         "description",
         "client_name",
         "client_responsible",
-        "client_requester",
+        "client_buyer",
         "project_manager_trigram"
       ],
       "sheet_name": "Page d'Accueil",
@@ -323,7 +327,7 @@
         ],
         [
           "K8",
-          "client_requester"
+          "client_buyer"
         ],
         [
           "K10",

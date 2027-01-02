@@ -556,6 +556,13 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds, woken=Non
             if should_stop():
                 return False
             knowledge = _read_batch(db, scope, references)
+            # The selection was made on active projects only; an archive may
+            # have happened since, and it also invalidates the captured scope
+            # (so the read above may have yielded nothing). Check the status
+            # before discarding anything: an archived project must keep its
+            # persisted plan and must never consume inference time.
+            if _archived(db, job.project_id):
+                return _preserve_archived(db, job)
             if knowledge is None or configured_operator() != operator:
                 _discard_batch(db, job)
                 return True
@@ -563,9 +570,11 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds, woken=Non
             if should_stop():
                 return False
             fresh_cfg = _local_cfg(brain_ai_settings())
-            db.expire_all()
-            project = db.get(Project, job.project_id)
-            if (not project or project.status != "active" or not fresh_cfg.get("enabled")
+            # Archiving during the call cancels publication, without a
+            # failure or retry, and keeps the last report and the plan.
+            if _archived(db, job.project_id):
+                return _preserve_archived(db, job)
+            if (not fresh_cfg.get("enabled")
                     or configured_operator() != operator
                     or fingerprint(configured_snapshot(db, job.project_id, fresh_cfg, worker=True)) != data_key):
                 _discard_batch(db, job)
@@ -603,6 +612,25 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds, woken=Non
 def _discard_batch(db, job):
     job.snapshot, job.working, job.cursor, job.status = {}, {}, 0, "queued"
     db.commit()
+
+
+def _archived(db, project_id):
+    """Re-read the ERP status: archiving may follow the initial selection."""
+    db.expire_all()
+    project = db.get(Project, project_id)
+    return project is None or project.status != "active"
+
+
+def _preserve_archived(db, job):
+    """Stop an archived project without losing its report or resumable plan.
+
+    No model result is published, no failure is recorded and no retry is
+    armed: the archived project simply yields its turn to the other projects.
+    Reactivating it resumes the preserved plan from its current cursor.
+    """
+    job.status, job.error, job.retry_after = "queued", None, None
+    db.commit()
+    return True
 
 
 def describe(db, project_id, offset=0, limit=20):

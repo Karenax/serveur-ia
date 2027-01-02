@@ -418,6 +418,96 @@ def test_scan_uses_document_identity_when_folder_has_no_project_code(tmp_path, m
     assert preview["warnings"] == [] and preview["budget_h"] == 124
 
 
+def test_scan_finds_deep_workbooks_without_stopping_at_the_first_pair(tmp_path, monkeypatch):
+    import os
+
+    from backend.app.routers.scan import find_docs
+
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", json.dumps([str(tmp_path)]))
+    folder = tmp_path / "00 - AIRB26LTx0000-A - Profond"
+    deep = folder / "Etudes" / "BE" / "2026" / "Chiffrage" / "Final"
+    deep.mkdir(parents=True)
+    reference = deep / "AIRB26LTx0000-A-TDAO-A.xlsx"
+    _make_tdao(reference)
+    tdsp = folder / "Suivi" / "Archives" / "2025" / "TDSP" / "TDSP-2025.xlsx"
+    tdsp.parent.mkdir(parents=True)
+    tdsp.write_bytes(b"classeur")
+    os.utime(tdsp, (1000, 1000))
+    docs = find_docs(folder)
+    assert docs["tdao"] == str(reference)
+    assert docs["tdsp"] == str(tdsp)
+    preview = TestClient(app).post("/api/v1/projects/scan", json={"folder": str(folder)}).json()
+    assert preview["tdao_file"] is not None and preview["tdsp_file"] is not None
+    assert preview["budget_h"] == 124
+
+
+def test_scan_keeps_the_closest_then_the_newest_workbook_per_type(tmp_path, monkeypatch):
+    import os
+
+    from backend.app.routers.scan import find_docs
+
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", json.dumps([str(tmp_path)]))
+    folder = tmp_path / "00 - AIRB26LTx0000-A - Choix"
+    (folder / "BE").mkdir(parents=True)
+    oldest = folder / "TDAO-001.xlsx"
+    _make_tdao(oldest)
+    os.utime(oldest, (1000, 1000))
+    newest = folder / "TDAO-002.xlsx"
+    _make_tdao(newest)
+    os.utime(newest, (2000, 2000))
+    deeper = folder / "BE" / "TDAO-003.xlsx"
+    _make_tdao(deeper)
+    os.utime(deeper, (3000, 3000))
+    assert find_docs(folder)["tdao"] == str(newest)
+
+
+def test_import_accepts_relative_paths_beyond_four_components(tmp_path, monkeypatch):
+    from pathlib import Path, PureWindowsPath
+
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", "[]")
+    workbook = tmp_path / "TDAO.xlsx"
+    _make_tdao(workbook)
+    name = "00 - AIRB26LTx0000-A - Profond"
+    folder = rf"V:\Affaires\{name}"
+    deep = "Etudes/BE/2026/Chiffrage/Final/TDAO.xlsx"
+    expected = str(PureWindowsPath(folder, *deep.split("/")))
+    client = TestClient(app)
+    form = {"folder_name": name, "folder_reference": folder}
+    preview = client.post("/api/v1/projects/scan-selection", data=form,
+                          files={"tdao": (deep, workbook.read_bytes())})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["tdao_file"] == expected
+    created = client.post("/api/v1/projects/import-selection",
+                          data={**form, "code": "TEST-PROFOND", "title": "Profond"},
+                          files={"tdao": (deep, workbook.read_bytes())})
+    assert created.status_code == 201, created.text
+    assert Path(created.json()["preview"]["tdao_file"]) == Path(expected)
+
+
+def test_folder_analysis_accepts_relative_paths_beyond_four_components(tmp_path, monkeypatch):
+    from pathlib import PureWindowsPath
+
+    monkeypatch.setenv("AGENT_PROJECT_FILES_ON_CLIENT", "1")
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", "[]")
+    code = "AIRB26LTI743374-A"
+    name = f"01 - {code} - Profond"
+    folder = rf"V:\Affaires\{name}"
+    c = TestClient(app)
+    created = c.post("/api/v1/projects", json={"folder_name": name, "folder_reference": folder})
+    assert created.status_code == 201, created.text
+    base = f"/api/v1/projects/{created.json()['id']}"
+    workbook = tmp_path / "TDAO.xlsx"
+    _make_tdao(workbook)
+    relative = "Etudes/BE/2026/Chiffrage/Final/TDAO.xlsx"
+    result = c.post(base + "/folder-analysis",
+                    data={"folder_name": name, "folder_reference": folder, "tdao_path": relative},
+                    files={"tdao": (relative, workbook.read_bytes())})
+    assert result.status_code == 200, result.text
+    assert result.json()["links"] == ["dernier_tdao"]
+    links = {link["code"]: link["chemin"] for link in c.get(base + "/network-links").json()}
+    assert links["dernier_tdao"] == str(PureWindowsPath(folder, *relative.split("/")))
+
+
 def test_meetings():
     c = TestClient(app)
     p = c.post("/api/v1/projects", json={"code": "PRJ-CR", "title": "Réunions"}).json()

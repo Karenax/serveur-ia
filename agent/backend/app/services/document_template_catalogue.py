@@ -10,7 +10,7 @@ CATALOGUE = Path(__file__).resolve().parents[1] / 'data/document_templates.json'
 DOCUMENT_IDS = frozenset({'offer_lt_simple', 'tdao', 'tdsp', 'manufacturing_specification',
     'user_manual', 'ce_request', 'customer_satisfaction_product', 'customer_satisfaction_fixed_price'})
 FIELD_KEYS = frozenset({'project_code', 'offer_number', 'client_name', 'client_reference', 'description',
-    'equipment_number', 'client_responsible', 'client_requester', 'project_manager_trigram',
+    'equipment_number', 'client_responsible', 'client_buyer', 'client_requester', 'project_manager_trigram',
     'project_manager_first_name', 'project_manager_last_name', 'project_manager_email',
     'project_manager_phone', 'project_manager_full_name', 'agency_address', 'agency_postal_code',
     'agency_city', 'agency_phone', 'today'})

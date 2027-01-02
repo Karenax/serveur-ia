@@ -92,16 +92,20 @@ def _as_number(value: object) -> float:
 
 
 def find_docs(folder: Path) -> dict[str, str | None]:
-    """Retrouve les fichiers TDAO / TDSP (profondeur max 3, comme XPilot)."""
-    found: dict[str, str | None] = {"tdao": None, "tdsp": None}
-    base_depth = len(folder.parts)
+    """Retrouve le TDAO et le TDSP de référence, les plus proches puis les plus récents.
+
+    Tout le dossier est parcouru, sans limite de profondeur ni arrêt au premier
+    couple trouvé : chaque type garde un seul lien de référence stable.
+    """
+    found: dict[str, tuple[tuple, str]] = {}
     for root, dirs, files in os.walk(folder):
         directory = Path(root)
         if not _canonical(directory):
             dirs[:] = []
             continue
+        depth = len(directory.relative_to(folder).parts)
         dirs[:] = [d for d in dirs if not d.startswith((".", "~"))
-                   and len(directory.parts) - base_depth < 3 and _canonical(directory / d)]
+                   and _canonical(directory / d)]
         for filename in files:
             lowered = filename.lower()
             if Path(filename).suffix.lower() not in EXCEL_EXTS:
@@ -109,14 +113,17 @@ def find_docs(folder: Path) -> dict[str, str | None]:
             file = directory / filename
             if not _canonical(file) or not file.is_file():
                 continue
-            full = str(file)
-            if "tdao" in lowered and found["tdao"] is None:
-                found["tdao"] = full
-            elif "tdsp" in lowered and found["tdsp"] is None:
-                found["tdsp"] = full
-        if found["tdao"] and found["tdsp"]:
-            break
-    return found
+            kind = next((value for value in ("tdao", "tdsp") if value in lowered), None)
+            if kind is None:
+                continue
+            try:
+                modified = file.stat().st_mtime_ns
+            except OSError:
+                continue
+            rank = (depth, -modified, filename.casefold(), filename)
+            if kind not in found or rank < found[kind][0]:
+                found[kind] = (rank, str(file))
+    return {kind: found[kind][1] if kind in found else None for kind in ("tdao", "tdsp")}
 
 
 def _canonical(path):
@@ -126,8 +133,13 @@ def _canonical(path):
         return False
 
 
-def _scan_path(value, *, project_id=None):
-    policy = configured_policy(project_id)
+def _scan_path(value, *, project_id=None, policy=None):
+    """Résoudre un lien dans la politique documentaire ; ``policy`` reste interne.
+
+    Les routes interactives n'apportent jamais de politique : seul le
+    planificateur serveur des dossiers de projet en fournit une explicite.
+    """
+    policy = configured_policy(project_id) if policy is None else policy
     if not policy.roots:
         detail = ('Choisissez le dossier depuis votre poste.' if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
                   else 'Renseignez les racines documentaires autorisées sur le serveur')
@@ -301,7 +313,7 @@ def _selected_preview(folder_name: str, folder_reference: str, tdao: UploadFile 
         if upload is None:
             continue
         parts = (upload.filename or "").split("/")
-        if (len(parts) > 4 or not all(_valid_name(part) for part in parts)
+        if (not all(_valid_name(part) for part in parts)
                 or kind not in parts[-1].casefold()
                 or PureWindowsPath(parts[-1]).suffix.casefold() not in {".xlsx", ".xlsm"}):
             raise HTTPException(400, f"Le classeur {kind.upper()} sélectionné est invalide.")
@@ -517,7 +529,7 @@ def complete_folder_analysis(
         if not relative:
             continue
         parts = relative.split("/")
-        if (len(parts) > 4 or not all(_valid_name(part) for part in parts)
+        if (not all(_valid_name(part) for part in parts)
                 or not pattern.search(PureWindowsPath(parts[-1]).stem.replace("_", " "))
                 or PureWindowsPath(parts[-1]).suffix.lower() not in extensions
                 or (upload and upload.filename != relative)):

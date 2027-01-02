@@ -1,6 +1,6 @@
 """XProji de bout en bout : sélection, import, Atelier et créneau nocturne."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -88,6 +88,20 @@ def _select(pilot, revision, pairs):
 
 def _first_import(pilot):
     return _select(pilot, 0, [(pilot.p1, 'A-100'), (pilot.p2, 'b-200')])
+
+
+def _set_status(project_id, status):
+    from backend.app.models import Project
+    with SessionLocal() as db:
+        db.get(Project, project_id).status = status
+        db.commit()
+
+
+def _snapshot_row(project_id):
+    with SessionLocal() as db:
+        row = db.get(xproji.ProjectSnapshot, project_id)
+        return None if row is None else {'mode': row.mode, 'source_date': row.source_date,
+                                         'purchases': len(row.achats)}
 
 
 def test_first_import_keeps_only_selected_affairs(pilot):
@@ -402,6 +416,90 @@ def test_exact_manual_overlap_keeps_rows_but_marks_the_projection_partial(pilot)
     assert data['source_health']['status'] == 'partial'
     assert data['source_health']['reason'] == 'possible_manual_overlap'
 
+
+
+def test_scheduled_import_skips_an_archived_manual_project(pilot):
+    _first_import(pilot)
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    _set_status(pilot.p1, 'archived')
+
+    _export(pilot.root, 'Achats', '2026-12-06', PURCHASE_HEADER, [
+        ('A-100', 'Fournisseur A2', 'Vis M8', 'Confirmée', '2026-12-01'),
+        ('B-200', 'Fournisseur C2', 'Tôle', 'Confirmée', '2026-12-03'),
+    ])
+    _export(pilot.root, 'Pointages', '2026-12-06', TIME_HEADER, [
+        ('A-100', 'Alice', 'Montage', '2026-12-05', '4', 'Réelle', 'Oui'),
+        ('B-200', 'Chloé', 'Usinage', '2026-12-05', '2', 'Réelle', 'Oui'),
+    ])
+    result = xproji.run_import(due=DUE)
+    assert result['status'] == 'success'
+    assert result['source_dates']['achats'] == '2026-12-06'
+    assert (result['purchases'], result['entries']) == (1, 1)
+    assert _snapshot_row(pilot.p1) == {'mode': 'manual', 'source_date': '2026-12-05', 'purchases': 2}
+    assert _snapshot_row(pilot.p2) == {'mode': 'manual', 'source_date': '2026-12-06', 'purchases': 1}
+
+    # An explicit operator run keeps its previous meaning for the archived association.
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    assert _snapshot_row(pilot.p1) == {'mode': 'manual', 'source_date': '2026-12-05', 'purchases': 1}
+
+
+def test_scheduled_import_preserves_an_archived_automatic_snapshot_until_reactivation(pilot):
+    code = f'D-{pilot.root.name[:16]}'
+    created = pilot.client.post('/api/v1/projects', json={'code': code, 'title': code})
+    assert created.status_code == 201, created.text
+    project_id = created.json()['id']
+    _export(pilot.root, 'Achats', '2026-12-05', PURCHASE_HEADER, [
+        (code, 'Fournisseur A', 'Vis M8', 'Confirmée', '2026-12-01'),
+    ])
+    _export(pilot.root, 'Pointages', '2026-12-05', TIME_HEADER, [
+        (code, 'Alice', 'Montage', '2026-12-04', '2', 'Réelle', 'Oui'),
+    ])
+    first = xproji.run_import(due=DUE)
+    assert first['status'] == 'success' and first['purchases'] == 1
+    assert _snapshot_row(project_id) == {'mode': 'automatic', 'source_date': '2026-12-05', 'purchases': 1}
+
+    _set_status(project_id, 'archived')
+    _export(pilot.root, 'Achats', '2026-12-06', PURCHASE_HEADER, [
+        (code, 'Fournisseur A', 'Vis M8', 'Confirmée', '2026-12-01'),
+        (code, 'Fournisseur B', 'Écrous', 'Confirmée', '2026-12-02'),
+    ])
+    _export(pilot.root, 'Pointages', '2026-12-06', TIME_HEADER, [
+        (code, 'Alice', 'Montage', '2026-12-05', '5', 'Réelle', 'Oui'),
+    ])
+    kept = xproji.run_import(due=DUE + timedelta(hours=1))
+    assert kept['status'] == 'success'
+    assert _snapshot_row(project_id) == {'mode': 'automatic', 'source_date': '2026-12-05', 'purchases': 1}
+
+    _set_status(project_id, 'active')
+    resumed = xproji.run_import(due=DUE + timedelta(hours=2))
+    assert resumed['status'] == 'success' and resumed['purchases'] == 2
+    assert _snapshot_row(project_id) == {'mode': 'automatic', 'source_date': '2026-12-06', 'purchases': 2}
+
+
+def test_scheduled_import_revalidates_archiving_before_publication(pilot, monkeypatch):
+    from backend.app.services import xproji_csv
+
+    _first_import(pilot)
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    _export(pilot.root, 'Achats', '2026-12-06', PURCHASE_HEADER, [
+        ('A-100', 'Fournisseur A2', 'Vis M8', 'Confirmée', '2026-12-01'),
+        ('B-200', 'Fournisseur C2', 'Tôle', 'Confirmée', '2026-12-03'),
+        ('B-200', 'Fournisseur D2', 'Écrous', 'Confirmée', '2026-12-03'),
+    ])
+    original = xproji_csv.read_snapshot
+
+    def archive_after_reading(*args, **kwargs):
+        data = original(*args, **kwargs)
+        _set_status(pilot.p1, 'archived')
+        return data
+
+    monkeypatch.setattr(xproji_csv, 'read_snapshot', archive_after_reading)
+    result = xproji.run_import(due=DUE)
+    assert result['status'] == 'success'
+    assert result['archived_skipped'] == 1
+    assert result['purchases'] == 2
+    assert _snapshot_row(pilot.p1) == {'mode': 'manual', 'source_date': '2026-12-05', 'purchases': 2}
+    assert _snapshot_row(pilot.p2)['purchases'] == 2
 
 
 def test_upgrading_old_sqlite_keeps_rows_and_marks_receipts_unverified(tmp_path, monkeypatch):

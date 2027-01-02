@@ -1,6 +1,5 @@
 """Read-only hybrid search over current canonical sources and the existing EG2 index."""
 import asyncio
-import json
 import math
 import re
 import sqlite3
@@ -14,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from ..models import KnowledgeItem, Project, ProvenanceLink, Source
 from .eg2_memory import EG2MemoryAdapter, evidence_ref, split_passages
+from .eg2_packed import decode_vector
 from .project_access import filter_brain, filter_knowledge_origin, filter_sources, require_brain
 from .settings_service import get_section
 from .memory_port import search_words
@@ -68,18 +68,30 @@ def date_filter(query, column, after, before):
 
 
 def read_index(adapter, projects, source_ids, *, profiles=False):
-    """Limit the SQLite cursor to authorized canonical candidates and stream its vectors."""
-    columns = 'DISTINCT project,profile' if profiles else 'project,ref,source,ordinal,text,vector,profile'
+    """Limit the SQLite cursor to authorized canonical candidates and stream its vectors.
+
+    A vector is read from the single ``passages.vector`` column; the shared decoder
+    accepts a binary blob as well as the historical JSON text, so an older index
+    that was never migrated stays readable here, in read-only mode, unchanged.
+    Only the current profile is scanned for search rows, so vectors that could
+    never score are not loaded.
+    """
     with closing(sqlite3.connect(adapter.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as index:
+        columns = ('DISTINCT p.project,p.profile' if profiles else
+                   'p.project,p.ref,p.source,p.ordinal,p.text,p.vector,p.profile')
         ids = list(source_ids)
         for start in range(0, len(ids), 400):
             batch = ids[start:start + 400]
-            where = 'source IN (' + ','.join('?' for _ in batch) + ')'
+            where = 'p.source IN (' + ','.join('?' for _ in batch) + ')'
             args = list(batch)
+            if not profiles:
+                where += ' AND p.profile=?'
+                args.append(adapter.channel.profile)
             if len(projects) == 1:
-                where += ' AND project=?'
+                where += ' AND p.project=?'
                 args.append(next(iter(projects)))
-            yield from (row for row in index.execute(f'SELECT {columns} FROM passages WHERE {where}', args)
+            yield from (row for row in index.execute(
+                f'SELECT {columns} FROM passages p WHERE {where}', args)
                         if row[0] in projects)
 
 
@@ -211,9 +223,10 @@ def rank_current(db, query, projects, adapter, rows, vector, source_type, after,
         if vector is None:
             continue
         try:
-            values = json.loads(raw_vector)
-            if not isinstance(values, list) or len(values) != len(vector) or "true" in raw_vector or "false" in raw_vector:
-                raise ValueError("Invalid vector")
+            # The shared decoder reads the binary vector or the historical JSON of
+            # an index not yet migrated, and rejects a wrong length, a boolean, NaN
+            # or infinity alike.
+            values = decode_vector(raw_vector, len(vector))
             # sumprod validates numeric types and computes in C; a Python loop over 12M floats stalls searches.
             score = math.sumprod(vector, values)
             if not math.isfinite(score):

@@ -29,6 +29,8 @@ DOCUMENT_FIELDS = {
     'document_write_roots': ('AGENT_DOCUMENT_WRITE_ROOTS', list),
     'document_drive_mappings': ('AGENT_DOCUMENT_DRIVE_MAPPINGS', dict),
     'document_project_root': ('AGENT_DOCUMENT_PROJECT_ROOT', str),
+    # Lecture seule, réservée au planificateur serveur des dossiers de projet.
+    'folder_scan_roots': ('AGENT_FOLDER_SCAN_ROOTS', list),
 }
 
 
@@ -93,6 +95,9 @@ def service_configuration(home):
             if not isinstance(value, kind):
                 raise ValueError
             if key == 'document_project_root' and value and not Path(value).is_absolute():
+                raise ValueError
+            if key == 'folder_scan_roots' and not all(
+                    isinstance(entry, str) and entry and Path(entry).is_absolute() for entry in value):
                 raise ValueError
         except ValueError as error:
             raise ValueError(f'Configuration documentaire de Kiara invalide pour {key} ({variable}).') from error
@@ -408,7 +413,7 @@ class AgentService:
                     raise ValueError('Le dossier client est introuvable ou redirigé.')
             except (OSError, RuntimeError) as error:
                 raise ValueError('Le dossier client est inaccessible.') from error
-            for setting in ('AGENT_DOCUMENT_ROOTS', 'AGENT_DOCUMENT_WRITE_ROOTS'):
+            for setting in ('AGENT_DOCUMENT_ROOTS', 'AGENT_DOCUMENT_WRITE_ROOTS', 'AGENT_FOLDER_SCAN_ROOTS'):
                 for value in json.loads(self.document_settings.get(setting, '[]')):
                     shared = Path(os.path.normpath(value))
                     if root.is_relative_to(shared) or shared.is_relative_to(root):

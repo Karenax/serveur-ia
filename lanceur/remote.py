@@ -31,7 +31,7 @@ from publication_window import PublicationWindow
 from gateway_admission import AGENT_INFERENCE_IDENTITY, GatewayAdmission
 from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forward_model_response, local_context
 from kiara_shared.agent_http import (
-    PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+    PROJECT_PROGRESS_MAX_BYTES,
 )
 from workspace import Workspace, Conflict, Denied, IDENTITY_INSTRUCTIONS
 from urllib.parse import urlsplit
@@ -1368,8 +1368,9 @@ class GatewayRoutes(GatewayAdmission):
             if project_progress and not deep_progress and not data.get('stream'):
                 # The extraction is consumed atomically. An interactive request
                 # can preempt it before any provisional JSON reaches the worker.
-                body = response.read(PROJECT_PROGRESS_REPLY_BYTES + 1)
-                if len(body) > PROJECT_PROGRESS_REPLY_BYTES or not request_valid():
+                # A successful reply is read in full; cancellation raises here.
+                body = response.read()
+                if not request_valid():
                     raise ValueError('Extraction interrompue.')
                 result = json.loads(body)
                 choices = result.get('choices') if isinstance(result, dict) else None

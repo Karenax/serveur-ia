@@ -10,7 +10,7 @@ from xml.parsers import expat
 from xml.sax.saxutils import escape
 import zipfile
 
-from .document_package_preview import CT, P, R, MAX_ENTRY_BYTES, MAX_SOURCE_BYTES, MAX_TOTAL_BYTES, S, W, _Package, _coordinates, _xml, preview_package
+from .document_package_preview import CT, P, R, MAX_ENTRY_BYTES, MAX_SOURCE_BYTES, MAX_TOTAL_BYTES, S, W, _Package, _coordinates, _label_findings, _xml, preview_package
 
 
 def _tag_end(data, start):
@@ -195,11 +195,50 @@ def _spreadsheet(data, report):
     return _patch(data, edits)
 
 
+def _text_replacement(data, item, content):
+    """Replace one w:t payload, keeping its prefix, attributes and namespace."""
+    opening = data[item['start']:item['open_end']]
+    opening = re.sub(rb'/\s*>$', b'>', opening)
+    opening = re.sub(rb'\sxml:space\s*=\s*(?:"[^"]*"|\x27[^\x27]*\x27)', b'', opening)
+    opening = opening[:-1] + b' xml:space="preserve">'
+    return opening + content + f'</{item["qname"]}>'.encode('ascii')
+
+
+def _escaped(value):
+    return escape(value).replace('\r', '&#13;').encode('utf-8')
+
+
+def _label_value_edits(paragraph, value):
+    """Rewrite only the value region of one label paragraph, never the label."""
+    offset, inserted, edits = 0, False, []
+    start = len(paragraph['prefix']) + 1
+    content = _escaped(value)
+    for element in paragraph['texts']:
+        text = element.text or ''
+        begin, offset = offset, offset + len(text)
+        if begin < start < offset:
+            edits.append((element, _escaped(text[:start - begin]) + content))
+            inserted = True
+        elif begin >= start:
+            if not inserted:
+                edits.append((element, content))
+                inserted = True
+            else:
+                edits.append((element, b''))
+    if content and not inserted:
+        if not paragraph['texts']:
+            raise ValueError('Paragraphe de repli Word sans texte ciblable')
+        last = paragraph['texts'][-1]
+        edits.append((last, _escaped(last.text or '') + content))
+    return edits
+
+
 def _word(data, report):
     spans = _spans(data)
     starts = [item for item in spans if item['name'] == W + '}bookmarkStart']
     ends = {item['attrs'][W + '}id']: item for item in spans if item['name'] == W + '}bookmarkEnd'}
-    values = {target['target']: target['proposed_value'] for target in report['targets'] if target['available']}
+    values = {target['target']: target['proposed_value'] for target in report['targets']
+              if target['available'] and target.get('kind') != 'label'}
     edits = []
     for start in starts:
         name = start['attrs'][W + '}name']
@@ -208,22 +247,38 @@ def _word(data, report):
         end = ends[start['attrs'][W + '}id']]
         texts = [item for item in spans if item['name'] == W + '}t'
                  and start['end'] <= item['start'] < item['end'] <= end['start']]
-        value = escape(values[name]).replace('\r', '&#13;').encode('utf-8')
+        value = _escaped(values[name])
         if texts:
             for index, item in enumerate(texts):
                 content = value if index == 0 else b''
-                opening = data[item['start']:item['open_end']]
-                # Preserve spaces independently of the original placeholder.
-                opening = re.sub(rb'/\s*>$', b'>', opening)
-                opening = re.sub(rb'\sxml:space\s*=\s*(?:"[^"]*"|\x27[^\x27]*\x27)', b'', opening)
-                opening = opening[:-1] + b' xml:space="preserve">'
-                replacement = opening + content + f'</{item["qname"]}>'.encode('ascii')
-                edits.append((item['start'], item['end'], replacement))
+                edits.append((item['start'], item['end'], _text_replacement(data, item, content)))
         else:
             prefix = _prefix(start['qname'])
             replacement = (f'<{prefix}r><{prefix}t xml:space="preserve">'.encode('ascii') + value
                            + f'</{prefix}t></{prefix}r>'.encode('ascii'))
             edits.append((start['end'], start['end'], replacement))
+    findings = {}
+    targets = [target for target in report['targets']
+               if target.get('kind') == 'label' and target['available']]
+    if targets:
+        tree = _xml(data)
+        parents = {child: parent for parent in tree.iter() for child in parent}
+        findings = {item['field']: item for item in _label_findings(tree, parents, report['document_id'])
+                    if not item['reasons']}
+        elements = list(tree.iter(f'{{{W}}}t'))
+        text_spans = [item for item in spans if item['name'] == W + '}t']
+        if len(elements) != len(text_spans):
+            raise ValueError('Structure Word incohérente pour le repli de libellé')
+        positions = {id(item): index for index, item in enumerate(elements)}
+        for target in targets:
+            finding = findings.get(target['field'])
+            if finding is None or finding['label'] != target['target']:
+                raise ValueError('Repli de libellé Word indisponible ou ambigu')
+            for paragraph in finding['paragraphs']:
+                for element, content in _label_value_edits(paragraph, target['proposed_value']):
+                    item = text_spans[positions[id(element)]]
+                    edits.append((item['start'], item['end'],
+                                  _text_replacement(data, item, content)))
     return _patch(data, edits)
 
 

@@ -8,6 +8,7 @@ import http.client
 import json
 import logging
 import os
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -32,8 +33,10 @@ from . import project_autonomy_audits as audits
 from . import project_autonomy_calendar as calendar
 from . import project_autonomy_inputs as inputs
 from . import project_brief
+from . import project_delivery_summary
 from . import project_autonomy_memory as memory
 from . import project_autonomy_solicitations as solicitations
+from . import project_audit_reading as audit_reading
 from .project_operator import configured_operator, current_operator, require_project_access
 
 logger = logging.getLogger(__name__)
@@ -44,10 +47,26 @@ LEASE_SECONDS = 120
 RENEW_INTERVAL_SECONDS = 20
 RECONCILE_SECONDS = 45
 MAX_FAILURES = 2
-# Display bound for one section of the note; the reading itself is no longer capped.
-# Budget of authorized excerpts retained with a published note, including their
-# proof references. The synthesis and history share this same evidence set.
-NOTE_EXCERPT_BYTES = 48 * 1024
+# Bump only the published-note digest, never the reading policy: an old brief is
+# recomputed after deployment even when its sources are unchanged.
+NOTE_DIGEST_VERSION = 3
+# Deterministic delivery facts are rebuilt from every relevant documentary piece:
+# no count, page or character ceiling silently drops a verified proof. A mail body
+# is not a documentary piece, so ``body_text`` stays out; the documents attached
+# to a mail remain readable.
+DELIVERY_KINDS = frozenset({
+    "attachment_text", "document_page", "document_text", "note_text", "published_note_text",
+    "sheet_row", "ocr",
+})
+# Acronyms label file names such as ``BLCLIENT-26-12345.pdf``, ``LOP_points.xlsx``
+# or ``DCE-26-0142.pdf``: a word boundary never follows the acronym there.
+DELIVERY_ACRONYM = re.compile(
+    r"(?<![A-Za-z0-9])(?:DCE|LOP|BL|PO|CE)"
+    r"(?=\d|$|[^A-Za-z0-9]|[A-Z]{2,}[^A-Za-z0-9]\d)")
+DELIVERY_WORD = re.compile(
+    r"(?i)\b(?:d[ée]claration|conformit[ée]|livraison|commande|bon\s+de\s+livraison|"
+    r"purchase\s+order|r[ée]ception)\b")
+
 
 _STOP = threading.Event()
 _WAKE = threading.Event()
@@ -416,35 +435,38 @@ def _verified_sections(work):
     return sections
 
 
+def _note_digest(data):
+    """Version the published shape without touching the reading policy."""
+    return inputs.digest([NOTE_DIGEST_VERSION, data])
+
+
 def _content(work):
     o = work["observation"]
     results = work.get("results", {})
     verified = _verified_sections(work)
-    entries = [(item, len(json.dumps(item, ensure_ascii=False).encode()) + 2)
-               for section in verified for item in section["items"]]
-    if sum(size for _, size in entries) > NOTE_EXCERPT_BYTES:
-        entries.sort(key=lambda entry: (bool(inputs.WRITTEN_DATE.search(entry[0]["quote"])),
-                                        entry[0]["kind"] in ("decisions", "risks")), reverse=True)
-    remaining = NOTE_EXCERPT_BYTES
-    included = set()
-    for item, size in entries:
-        if size <= remaining:
-            remaining -= size
-            included.add(item["id"])
-    sections = [{"kind": section["kind"], "items": [item for item in section["items"] if item["id"] in included]}
-                for section in verified]
+    # Every verified excerpt is kept, in section order: no byte budget, no
+    # selection order and no omission count. The coverage alone reports a
+    # partial reading, never an excerpt that was already revalidated.
     coverage = {**reading_progress(work),
                 "limited": o["limited"] or any(results[key].get("limited") for key in work["keys"] if key in results),
                 "pieces": (o.get("inventory") or {}).get("pieces"),
                 "targets": (o.get("inventory") or {}).get("targets")}
-    if len(included) < len(entries):
-        coverage["limited"] = True
-        coverage["omitted_excerpts"] = len(entries) - len(included)
-    return {**({"brief": work["brief"]} if work.get("brief") else {}),
-            "metrics": o["metrics"], "sections": [section for section in sections if section["items"]],
+    data = {**({"brief": work["brief"]} if work.get("brief") else {}),
+            "metrics": o["metrics"], "sections": verified,
             "questions": inputs.questions(o), "findings": inputs.findings(o), "coverage": coverage,
             "business_audit": o.get("business_audit"),
             "families": o.get("families", list(audits.FAMILIES))}
+    # Deterministic delivery facts never mix with excerpts or audit findings.
+    summary = work.get("delivery_summary")
+    if isinstance(summary, dict) and summary:
+        data["delivery_summary"] = summary
+        data["delivery_refs"] = work.get("delivery_refs") or []
+    # Only the revalidated references of the pieces offered to the free reading
+    # are kept: no document text is ever persisted with the note.
+    audited = work.get("audited_refs")
+    if audited:
+        data["audited_refs"] = audited
+    return data
 
 
 def _check_audit_phase(db, project_id, work):
@@ -492,7 +514,7 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
         memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
         if row.complete_fingerprint != fingerprint and not partial:
             _resolve_documented_hours(db, row, now, data)
-        digest = inputs.digest(data)
+        digest = _note_digest(data)
         if note is None or note.digest != digest:
             row.head += 1
             db.add(Note(project_id=row.project_id, revision=row.head, created_at=now, observed_at=now,
@@ -566,7 +588,7 @@ def _observed(claim, clock, work, head, last_complete, gateway):
             data = _content(chosen)
             note = db.get(Note, (row.project_id, row.head))
             audit = audits.pending(db, row.project_id)
-            if audit is None and (note is None or note.digest != inputs.digest(data)):
+            if audit is None and (note is None or note.digest != _note_digest(data)):
                 audit = audits.request(db, row.project_id, now, ("recovery",))
             if audit is not None:
                 _publish(db, row, now, chosen, fingerprint, waiting_model=waiting)
@@ -596,6 +618,32 @@ def _interpret(claim, clock, work, gateway, fingerprint, changed):
     today = solicitations.current_time(config, clock()).date().isoformat()
     result = dict(work)
     result.pop("brief_failed", None)
+    # Rebuild the deterministic delivery facts outside any write transaction and
+    # before the model reservation: the prompt then receives a plain aggregate,
+    # never raw document text.
+    result.pop("delivery_summary", None)
+    result.pop("delivery_refs", None)
+    try:
+        delivery, delivery_refs = _documentary_summary(claim, work)
+    except inputs.InputsChanged:
+        raise
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        delivery, delivery_refs = {}, []
+    if delivery:
+        result["delivery_summary"] = delivery
+        result["delivery_refs"] = delivery_refs
+    # Re-read every authorized documentary piece inside the same local call: a
+    # theme the first selection left uncited must stay readable. Only the proof
+    # references of the offered pieces are kept; their text stays in the prompt.
+    result.pop("audited_refs", None)
+    try:
+        offered, audited_refs = audit_reading.material(claim, work)
+    except inputs.InputsChanged:
+        raise
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        offered, audited_refs = [], []
+    if audited_refs:
+        result["audited_refs"] = audited_refs
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
@@ -606,10 +654,22 @@ def _interpret(claim, clock, work, gateway, fingerprint, changed):
             return _defer(claim, clock, status, "model", delay)
         with llm_usage.collect() as receipts:
             try:
-                messages = project_brief.prompt(_content(work), today)
+                content = _content(result)
+                # The stored references stay internal: the prompt only carries
+                # the piece text, and only for this one local call.
+                content.pop("audited_refs", None)
+                # The terminal task list stays private: it enters the synthesis only
+                # here, never the published note nor the conversation reading.
+                terminal = (result.get("observation") or {}).get("terminal_tasks")
+                if terminal is not None:
+                    content["terminal_tasks"] = terminal
+                messages = project_brief.prompt(content, today)
+                messages = audit_reading.augment(messages, content, offered, today=today)
                 if work.get("brief_retry"):
-                    messages[0]["content"] += " Reformule brièvement en restant sur les faits, sans proposer de date."
-                result["brief"] = _generate_with_lease(claim, clock, generate_brief, gateway, messages)
+                    messages[0]["content"] += (" Reprends le bilan complet en restant sur les faits, "
+                                               "sans proposer de date.")
+                result["brief"] = _generate_with_lease(
+                    claim, clock, generate_brief, gateway, messages)
                 outcome = "success"
             except ProjectYielded:
                 retry, outcome = 0, "preempted"
@@ -660,21 +720,113 @@ def _get_proof(claim, ref):
         return proof
 
 
+def _delivery_candidate(ref):
+    label = ref.get("label")
+    return (ref.get("kind") in DELIVERY_KINDS and isinstance(label, str)
+            and bool(DELIVERY_ACRONYM.search(label) or DELIVERY_WORD.search(label)))
+
+
+def _page_index(ref):
+    locator = ref.get("locator") or {}
+    for field in ("ordinal", "physical_page", "printed_page", "document_part", "attachment_index"):
+        value = locator.get(field)
+        if type(value) is int:
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    return 0
+
+
+def _documentary_summary(claim, work):
+    """Rebuild the deterministic delivery facts from already verified pieces.
+
+    Only relevant labels and documentary kinds are read, every source of the
+    re-verified scope is treated, and pages are regrouped into one text per
+    source before the summary is computed. No count, page or character limit
+    drops a piece, and a proof is never skipped silently: the whole text of each
+    proof is read or the reading fails explicitly. A lot still to process, a
+    defective lot of one of these sources, or a lot whose own source cannot be
+    determined refuses the summary, so a partial reading never produces a false
+    total. A failed lot unrelated to the delivery sources (an offer workbook,
+    for instance) no longer masks the BL, CE and LOP computations: the partial
+    coverage stays visible in the returned facts.
+    """
+    progress = reading_progress(work)
+    groups = {}
+    for ref in work["observation"].get("refs") or []:
+        if _delivery_candidate(ref):
+            key = ref.get("root_id") or ref.get("source_id") or ref.get("artifact_id") or ""
+            groups.setdefault(key, []).append(ref)
+    if not groups:
+        return {}, []
+    # A lot still to process may belong to one of these sources: read the rest
+    # of the inventory instead of publishing a total that could still change.
+    if progress["remaining"] > progress["failed"]:
+        return {}, []
+    # A failed lot only refuses the summary when it concerns one of these
+    # sources, or when its own source cannot be established at all.
+    failed_refs = {entry.get("key"): entry.get("ref") for entry in work.get("lots") or ()}
+    for key in work.get("keys") or ():
+        result = (work.get("results") or {}).get(key)
+        if not result or result.get("valid"):
+            continue
+        ref = failed_refs.get(key)
+        source = ((ref.get("root_id") or ref.get("source_id") or ref.get("artifact_id") or "")
+                  if isinstance(ref, dict) else "")
+        if not source or source in groups:
+            return {}, []
+    from .progress_evidence import proof_reference
+
+    ordered = sorted(groups, key=lambda key: ((groups[key][0].get("created_at") or ""), key), reverse=True)
+    texts, refs = [], []
+    for key in ordered:
+        pages = sorted(groups[key], key=lambda ref: (_page_index(ref), ref.get("artifact_id") or ""))
+        parts, proofs = [], []
+        for ref in pages:
+            proof = _get_proof(claim, ref)
+            parts.append(proof.get("text") or "")
+            proofs.append(proof_reference(proof))
+        # A source is read as a whole document; its pages never become separate
+        # texts. References are kept only for a source that actually held facts.
+        text = "\n".join(parts)
+        if not text.strip():
+            continue
+        texts.append(text)
+        refs.extend(proofs)
+    if not texts:
+        return {}, []
+    summary = project_delivery_summary.summarize(texts)
+    if not isinstance(summary, dict) or not summary:
+        return {}, []
+    if progress["failed"]:
+        # The delivery sources are complete, but the reading of the other pieces
+        # is not: keep that partial coverage attached to the facts rather than
+        # letting them look like a complete reading of the whole inventory.
+        summary = {**summary, "reading_partial": True}
+    return summary, refs
+
+
 def generate(gateway, messages):
     return _completion(gateway, messages, deep=False)
 
 
 def generate_brief(gateway, messages):
-    text = _completion(gateway, messages, deep=True)
-    return project_brief.clean(text, messages[1]["content"])
+    # The whole evidence is read, even when it exceeds one transport request:
+    # groups are read separately then regrouped into the global brief.
+    from kiara_shared.agent_http import PROJECT_PROGRESS_MAX_BYTES
+
+    from . import project_brief_batches
+
+    return project_brief_batches.synthesize(
+        messages, lambda batch: _completion(gateway, batch, deep=True),
+        max_bytes=PROJECT_PROGRESS_MAX_BYTES)
 
 
-def _read_brief_stream(reply, measured, *, max_bytes=None):
+def _read_brief_stream(reply, measured):
     """Keep the final answer only. A long reasoning trace need not fit in memory."""
     from app.services.llm_activity import Deferred
 
     parts, usage, stopped = [], {}, False
-    size = 0
     renew = _PROGRESS.get()
     for line in reply:
         if _STOP.is_set():
@@ -709,10 +861,6 @@ def _read_brief_stream(reply, measured, *, max_bytes=None):
             if renew and (content or delta.get("reasoning_content") or delta.get("reasoning")):
                 renew()
             if content:
-                if max_bytes is not None:
-                    size += len(content.encode())
-                    if size > max_bytes:
-                        raise inputs.InvalidResult
                 parts.append(content)
             stopped |= choice.get("finish_reason") == "stop"
     raise inputs.InvalidResult
@@ -723,7 +871,7 @@ def _completion(gateway, messages, *, deep):
     from app.services.llm_activity import Deferred, foreground
     from app.services.llm_usage import observe_request
     from kiara_shared.agent_http import (
-        PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+        PROJECT_PROGRESS_ERROR_BYTES, PROJECT_PROGRESS_MAX_BYTES,
     )
 
     # HTTPConnection does not follow redirects or honor ambient proxy settings.
@@ -750,23 +898,22 @@ def _completion(gateway, messages, *, deep):
                              {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["PB_API_KEY"]})
                 with conn.getresponse() as reply:
                     if reply.status == 200 and (deep or reply.getheader("Content-Type", "").startswith("text/event-stream")):
-                        return _read_brief_stream(reply, measured, max_bytes=None if deep else PROJECT_PROGRESS_REPLY_BYTES)
-                    # Only short extraction responses and errors are buffered.
-                    response = reply.read(PROJECT_PROGRESS_REPLY_BYTES + 1)
-                    if reply.status == 429:
-                        problem = json.loads(response).get("error") or {}
-                        if problem.get("code") == "interactive_busy":
-                            raise Deferred("Demande interactive prioritaire")
-                        if problem.get("code") == "project_yielded":
-                            raise ProjectYielded
-                        seconds = problem.get("retry_after_seconds")
-                        if problem.get("code") == "background_budget" and type(seconds) is int and 0 < seconds <= 3600:
-                            raise Deferred("Budget horaire atteint", retry_after_seconds=seconds)
+                        return _read_brief_stream(reply, measured)
                     if reply.status != 200:
+                        # Only an HTTP error body is read with a bound; a successful
+                        # extraction reply is read in full below.
+                        response = reply.read(PROJECT_PROGRESS_ERROR_BYTES + 1)
+                        if reply.status == 429:
+                            problem = json.loads(response).get("error") or {}
+                            if problem.get("code") == "interactive_busy":
+                                raise Deferred("Demande interactive prioritaire")
+                            if problem.get("code") == "project_yielded":
+                                raise ProjectYielded
+                            seconds = problem.get("retry_after_seconds")
+                            if problem.get("code") == "background_budget" and type(seconds) is int and 0 < seconds <= 3600:
+                                raise Deferred("Budget horaire atteint", retry_after_seconds=seconds)
                         raise OSError("Passerelle locale indisponible")
-                    if len(response) > PROJECT_PROGRESS_REPLY_BYTES:
-                        raise inputs.InvalidResult
-                    parsed = json.loads(response)
+                    parsed = json.loads(reply.read())
                     measured(parsed)
                 choice = parsed["choices"][0]
                 message = choice["message"]
@@ -807,11 +954,48 @@ def _stored_lot(claim, clock, key, *, output=None):
     return _locked(claim, clock, advance)
 
 
+def _transport_fits(messages):
+    """The whole request must stay within the private route body bound.
+
+    Mirrors the non-deep payload built by ``_completion``: the selection request
+    is checked before inference so an oversized offering falls back locally.
+    """
+    from kiara_shared.agent_http import PROJECT_PROGRESS_MAX_BYTES
+
+    payload = {"model": "fred-qwen", "messages": messages, "stream": True,
+               "temperature": 0, "reasoning_effort": "none",
+               "chat_template_kwargs": {"enable_thinking": False}}
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) <= PROJECT_PROGRESS_MAX_BYTES
+
+
+def _lot_messages(lot, mode, phase, retry):
+    """Message choice for one lot: indexed rows first for workbooks, then quotes.
+
+    A workbook table is offered row by row with its indices from the first pass,
+    so a long follow-up line is never recopied nor split. The verbatim quotation
+    path stays the second path, without duplicating dated rows.
+    """
+    if inputs.workbook_lot(lot):
+        if not retry:
+            messages, passages = inputs.indexed_retry(lot, phase)
+            if messages and _transport_fits(messages):
+                return messages, passages
+        return inputs.prompt_for(lot, mode, phase, with_dates=False), None
+    if retry:
+        messages, passages = inputs.indexed_retry(lot, phase)
+        return messages, passages
+    return inputs.prompt_for(lot, mode, phase), None
+
+
 def _model_lot(claim, clock, work, cursor, gateway):
     from app.services import llm_activity, llm_usage
     from app.services.inference_scheduler import InferenceBusy
 
     current = work["observation"]
+    # A frozen plan read under another reading version is not a valid input:
+    # restart the observation so former bridled selections are dropped.
+    if current.get("reading_version") != inputs.READING_VERSION:
+        raise inputs.InputsChanged
     entry = work["lots"][cursor]
     ref, key = entry["ref"], work["keys"][cursor]
     proof = _get_proof(claim, ref)
@@ -822,18 +1006,20 @@ def _model_lot(claim, clock, work, cursor, gateway):
     index = entry["lot"]
     lot = lots[index]
     if index:
-        lot = {**lot, "text": lots[index - 1]["text"][-inputs.MAX_QUOTE:] + lot["text"]}
+        # Re-offer the previous line or sentence as context, bounded by the
+        # transport allowance. A verified quotation is never used as a boundary.
+        # For a workbook, the re-offered row keeps its own line so no row is
+        # merged with the first row of the next lot.
+        overlap = inputs.preceding_context(lots[index - 1]["text"])
+        separator = "\n" if overlap and inputs.workbook_lot(lot) else ""
+        lot = {**lot, "text": overlap + separator + lot["text"]}
     if not lot["text"].strip():
         return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": False})
 
     phase = current["business_audit"]["phase"]["id"]
-    passages = None
-    if work.get("retry_lot") == key:
-        messages, passages = inputs.indexed_retry(lot, phase)
-        if not messages:
-            return _stored_lot(claim, clock, key)
-    else:
-        messages = inputs.prompt_for(lot, claim.mode, phase)
+    messages, passages = _lot_messages(lot, claim.mode, phase, work.get("retry_lot") == key)
+    if not messages:
+        return _stored_lot(claim, clock, key)
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
@@ -888,8 +1074,12 @@ def process_next(clock=time.time):
         _DELTA.clear()
         with SessionLocal() as db:
             instant = clock()
-            # Wake reconciliations, not past the budget/backoff/pause.
-            db.execute(update(State).where(State.status.in_(("ready", "partial")), State.next_due > instant)
+            # Wake reconciliations, not past the budget/backoff/pause. An archived
+            # ERP project may still hold a ready schedule; bringing it forward
+            # would make it appear due as soon as it is restored.
+            db.execute(update(State)
+                       .where(State.status.in_(("ready", "partial")), State.next_due > instant,
+                              State.project_id.in_(select(Project.id).where(Project.status == "active")))
                        .values(next_due=instant))
             db.commit()
     claim = claim_due(clock())

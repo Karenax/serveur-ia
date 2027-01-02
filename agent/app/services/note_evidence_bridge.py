@@ -204,14 +204,18 @@ def _apply(packet, erp_factory, brain_factory, *, reconcile=False):
 
 def process_pending(*, erp_factory=None, brain_factory=None, limit=100, after_brain_commit=None):
     """Bounded recovery; optional hook exercises the inter-store crash boundary."""
-    from backend.app.services.note_projection_port import pending_events, record_failure, record_result
+    from backend.app.services.note_projection_port import archived_project_ids, pending_events, record_failure, record_result
     erp_factory, brain_factory = _factories(erp_factory, brain_factory)
     result = {'received': 0, 'obsolete': 0, 'waiting_project': 0, 'failed': 0}
     if not _processing.acquire(blocking=False):
         return result
     try:
         instant = datetime.now(timezone.utc)
-        packets = pending_events(erp_factory, instant, limit)
+        archived = archived_project_ids(erp_factory)
+        # Une affaire archivée garde ses événements en attente : aucune
+        # projection ni reprise automatique, mais la file n'est pas vidée.
+        packets = [packet for packet in pending_events(erp_factory, instant, limit)
+                   if packet['project_id'] not in archived]
         for packet in packets:
             try:
                 status = _apply(packet, erp_factory, brain_factory)
@@ -229,7 +233,7 @@ def process_pending(*, erp_factory=None, brain_factory=None, limit=100, after_br
 
 def reconcile_project_links(*, erp_factory=None, brain_factory=None, after_id='', limit=100):
     """Bounded, restartable scan of confirmed notes after a project-link change."""
-    from backend.app.services.note_projection_port import confirmed_current_events
+    from backend.app.services.note_projection_port import archived_project_ids, confirmed_current_events
     from app.meeting_session_models import NoteEvidenceBinding
     erp_factory, brain_factory = _factories(erp_factory, brain_factory)
     result = {'visited': 0, 'relinked': 0, 'failed': 0, 'waiting': 0, 'after_id': after_id,
@@ -238,9 +242,13 @@ def reconcile_project_links(*, erp_factory=None, brain_factory=None, after_id=''
         result['busy'] = True
         return result
     try:
-        packets = confirmed_current_events(erp_factory, after_id=after_id, limit=limit)
-        result.update(visited=len(packets), after_id=packets[-1]['note_id'] if packets else after_id,
-                      has_more=len(packets) == limit)
+        page = confirmed_current_events(erp_factory, after_id=after_id, limit=limit)
+        archived = archived_project_ids(erp_factory)
+        # La pagination avance sur la page brute ; seules les affaires ouvertes
+        # sont réconciliées automatiquement.
+        packets = [packet for packet in page if packet['project_id'] not in archived]
+        result.update(visited=len(packets), after_id=page[-1]['note_id'] if page else after_id,
+                      has_more=len(page) == limit)
         if not packets:
             return result
         with brain_factory() as brain:

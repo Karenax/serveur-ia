@@ -77,8 +77,8 @@ class AgentUploadSlots:
 
 
 PROJECT_PROGRESS_MAX_BYTES = 128 * 1024
-PROJECT_PROGRESS_REPLY_BYTES = 64 * 1024
-PROJECT_PROGRESS_EXTRACTION_TOKENS = 1024
+# Successful extraction replies are read in full. Only HTTP error bodies are bounded.
+PROJECT_PROGRESS_ERROR_BYTES = 64 * 1024
 
 AGENT_RESPONSE_HEADERS = (
     'Content-Type', 'Content-Length', 'Content-Disposition', 'Cache-Control',

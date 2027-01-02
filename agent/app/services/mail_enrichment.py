@@ -17,12 +17,22 @@ _stop = threading.Event()
 _wake = threading.Event()
 _threads = {}
 
+def _archived(db):
+    """Identifiants archivés, ou None si l'état est indéterminé (échec fermé)."""
+    from .project_automation import safe_archived_brain_ids
+    return safe_archived_brain_ids(db)
+
 
 def wake():
     _wake.set()
 
 
 def enqueue(db, source, project, needs_ai, items=0):
+    # Aucun enrichissement automatique sur une affaire archivée ; sans état
+    # d'archive fiable, on n'enfile rien (échec fermé).
+    archived = _archived(db)
+    if project is None or archived is None or project.id in archived:
+        return None
     db.flush()
     knowledge_ids = [row.knowledge_item_id for row in db.query(ProvenanceLink).filter_by(source_id=source.id)]
     ids = [row.id for row in db.query(MemoryProjection).filter(or_(
@@ -52,6 +62,11 @@ def retry(db, job_id):
     source = db.get(Source, job.source_id)
     if not source or source.status != "resolved" or source.project_id != job.project_id:
         raise HTTPException(409, "Le classement du mail a changé")
+    archived = _archived(db)
+    if archived is None:
+        raise HTTPException(409, "État d’archive indisponible : reprise impossible pour l’instant.")
+    if job.project_id in archived:
+        raise HTTPException(409, "Affaire archivée : réactivez l’affaire avant de relancer l’enrichissement.")
     if job.stage == "attachments":
         job.stage = "extraction"
     job.status, job.error = "queued", None
@@ -91,11 +106,16 @@ def requeue_failed(db, min_age=None):
     nombre de jobs remis en file (0 si aucun).
     """
     now = datetime.now(timezone.utc)
+    archived = _archived(db)
+    if archived is None:  # échec fermé : aucune reprise automatique
+        return 0
     jobs = db.query(MailEnrichmentJob).filter_by(status="failed") \
         .order_by(MailEnrichmentJob.updated_at, MailEnrichmentJob.id).all()
     count = 0
     for job in jobs:
         if job.stage == "attachments":
+            continue
+        if job.project_id in archived:
             continue
         if min_age is not None and _as_utc(job.updated_at) > now - min_age:
             continue
@@ -135,6 +155,15 @@ def _current(db, job_id, revision, project_id):
         job.status, job.error = "cancelled", "Classement modifié ; résultat ignoré"
         db.commit()
         return None
+    archived = _archived(db)
+    if archived is None or project_id in archived:
+        # L'affaire a été archivée pendant la lecture (ou son état est
+        # indéterminé) : le job repart en file, sans erreur, pour reprendre
+        # dès la réactivation de l'affaire.
+        job.status, job.error = "queued", None
+        job.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        return None
     return job
 
 
@@ -146,11 +175,20 @@ def process_next(source_id=None, worker_stage=None):
     from .memory_factory import get_memory_adapter
     from .projections import process
     with SessionLocal() as db:
+        # Filtrer les affaires archivées AVANT de choisir le job : un job en
+        # attente sur une affaire archivée reste "queued", intact, sans erreur
+        # ni réservation, et les autres affaires continuent d'être traitées.
+        # État d'archive indisponible : aucune réservation (échec fermé).
+        archived = _archived(db)
+        if archived is None:
+            return False
         query = db.query(MailEnrichmentJob).filter_by(status="queued")
         if worker_stage:
             query = query.filter_by(stage=worker_stage)
         if source_id:
             query = query.filter_by(source_id=source_id)
+        if archived:
+            query = query.filter(~MailEnrichmentJob.project_id.in_(archived))
         job = query.order_by(MailEnrichmentJob.updated_at, MailEnrichmentJob.id).first()
         if not job:
             return False

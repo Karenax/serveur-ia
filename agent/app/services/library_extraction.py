@@ -10,6 +10,11 @@ def extract(path, filename):
     return isolated_extract(path, filename, 'library')
 
 
+def _cell_text(value):
+    """Cell content stays on its coordinate line, even when it wraps."""
+    return " ".join(str(value).replace("\r\n", "\n").replace("\r", "\n").split())
+
+
 def _extract_local(path, filename):
     suffix = Path(filename).suffix.casefold()
     if suffix in {".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".m4a", ".webm", ".ogg"}:
@@ -17,7 +22,6 @@ def _extract_local(path, filename):
                  "status": "empty"}]
     if suffix in {".xlsx", ".xlsm"}:
         from openpyxl import load_workbook
-        from openpyxl.utils import get_column_letter
         with zipfile.ZipFile(path) as archive:
             if len(archive.infolist()) > 10000 or sum(x.file_size for x in archive.infolist()) > 100 * 1024**2:
                 raise ValueError("Tableur décompressé trop volumineux")
@@ -28,13 +32,21 @@ def _extract_local(path, filename):
             for sheet in workbook:
                 sheet.reset_dimensions()  # Ignore stale formatting-only worksheet dimensions.
                 for row_number, row in enumerate(sheet.iter_rows(), start=1):
-                    cells += sum(cell.value is not None for cell in row)
-                    if cells > 200_000 or row_number > 200_000:
+                    if row_number > 200_000:
                         raise ValueError("Tableur trop volumineux")
-                    values = [f"{cell.coordinate}={cell.value}" for cell in row if cell.value is not None]
-                    if values:
-                        result.append({"text": " | ".join(values), "kind": "sheet_row", "status": "extracted",
-                                       "locator": {"sheet": sheet.title, "range": f"A{row_number}:{get_column_letter(len(row))}{row_number}"}})
+                    filled = [cell for cell in row if cell.value is not None]
+                    if not filled:
+                        continue
+                    cells += len(filled)
+                    if cells > 200_000:
+                        raise ValueError("Tableur trop volumineux")
+                    # The locator follows the real cells: leading blanks are not
+                    # part of the row, and a wrapped observation keeps one row.
+                    first, last = filled[0], filled[-1]
+                    values = [f"{cell.coordinate}={_cell_text(cell.value)}" for cell in filled]
+                    result.append({"text": " | ".join(values), "kind": "sheet_row", "status": "extracted",
+                                   "locator": {"sheet": sheet.title,
+                                               "range": f"{first.coordinate}:{last.coordinate}"}})
         finally:
             workbook.close()
     elif suffix in {".pdf", ".docx", ".csv", ".txt", ".md"}:

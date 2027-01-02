@@ -34,6 +34,23 @@ from .domain import JOURS, Instantane
 LONGUEUR_CLE = 36
 PRIORITES = {"basse": "low", "normale": "normal", "haute": "high", "urgente": "urgent"}
 
+#: États métier posés par une personne : un avancement du diagramme ne les écrase pas.
+ETATS_HUMAINS = frozenset({"blocked", "cancelled"})
+
+
+def statut_depuis_avancement(avancement: int | None) -> str:
+    """Statut de la tâche métier déduit de l'avancement du planning.
+
+    Un import `.gan` ou une modification d'avancement laisse le cockpit cohérent :
+    100 % est terminé, 1 à 99 % est en cours, 0 % reste à faire.
+    """
+    valeur = int(avancement or 0)
+    if valeur >= 100:
+        return "done"
+    if valeur > 0:
+        return "in_progress"
+    return "todo"
+
 
 def _refus(message: str) -> HTTPException:
     return HTTPException(422, message)
@@ -101,6 +118,8 @@ def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) 
             raise _refus("La tâche ne fait pas partie de ce projet.")
         if row.project_id != project_id:
             raise _refus("La tâche ne fait pas partie de ce projet.")
+        if "avancement" in champs and row.status not in ETATS_HUMAINS:
+            row.status = statut_depuis_avancement(tache.avancement)
         if ancienne.type != "jalon" and tache.type == "jalon":
             raise _refus("Les jalons du projet se créent depuis les échéances du projet, "
                          "pas depuis le diagramme.")
@@ -151,7 +170,8 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
         _verifier_cle(tache.cle, db.get(Task, tache.cle) is not None
                       or db.get(Milestone, tache.cle) is not None)
         db.add(Task(id=tache.cle, project_id=project_id, title=tache.nom,
-                    status="todo", due_date=fin or debut))
+                    status=statut_depuis_avancement(tache.avancement),
+                    due_date=fin or debut))
         db.add(TaskPlan(task_id=tache.cle, project_id=project_id,
                         parent_task_id=tache.parent,
                         priority=PRIORITES.get(tache.priorite, "normal"),

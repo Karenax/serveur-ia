@@ -155,6 +155,10 @@ def _manual(rows: dict[str, ProjectSnapshot]) -> dict[str, str]:
     return {project_id: row.affair_code for project_id, row in rows.items() if row.mode == 'manual'}
 
 
+def _archived(projects) -> set[str]:
+    return {project.id for project in projects if project.status == 'archived'}
+
+
 def _automatic(projects, manual: dict[str, str], excluded: list[str]) -> dict[str, str]:
     from .xproji_csv import base_code
 
@@ -399,11 +403,20 @@ def run_import(due: datetime | None = None) -> dict | None:
             return _result('busy', 'Un import est déjà en cours.') if due is None else None
         root = _effective_root(state)
         rows = _snapshots(db)
+        projects = _projects(db)
+        archived = _archived(projects)
         manual = _manual(rows)
-        automatic = _automatic(_projects(db), manual, state.excluded_project_ids)
-        selections = manual | automatic
+        # A scheduled run never refreshes an archived ERP project, even when it
+        # still carries an explicit XProji association. A manual run keeps its
+        # operator-driven meaning and is not filtered.
+        selected = manual if due is None else {project_id: code for project_id, code in manual.items()
+                                               if project_id not in archived}
+        # Archived codes still reserve their affair base for ambiguity checks.
+        automatic = _automatic(projects, manual, state.excluded_project_ids)
+        selections = selected | automatic
         obsolete = [row for project_id, row in rows.items()
-                    if row.mode == 'automatic' and automatic.get(project_id) != row.affair_code]
+                    if row.mode == 'automatic' and automatic.get(project_id) != row.affair_code
+                    and not (due is not None and project_id in archived)]
         for row in obsolete:
             db.delete(row)
         if not selections:
@@ -460,10 +473,30 @@ def run_import(due: datetime | None = None) -> dict | None:
             return _result('busy', 'Un autre import a repris le traitement.')
         state.lease_id = state.lease_until = ''
         rows = _snapshots(db)
-        if (state.revision != revision or _manual(rows) != manual or
-                _automatic(_projects(db), manual, state.excluded_project_ids) != automatic):
+        projects = _projects(db)
+        archived_now = _archived(projects)
+        manual_now = _manual(rows)
+        automatic_now = _automatic(projects, manual_now, state.excluded_project_ids)
+        if due is None:
+            expected_automatic = automatic
+        else:
+            # Archiving during the run is expected: revalidate the status under
+            # the lock and only drop the newly archived projects from publication.
+            newly_archived = archived_now - archived
+            expected_automatic = {project_id: code for project_id, code in automatic.items()
+                                  if project_id not in newly_archived}
+        if state.revision != revision or manual_now != manual or automatic_now != expected_automatic:
             db.commit()
             return _result('cancelled', 'La sélection a changé pendant l’import. Relancez l’import.')
+        if due is not None and data is not None:
+            skipped = sorted(archived_now.intersection(data))
+            if skipped:
+                data = {project_id: payload for project_id, payload in data.items()
+                        if project_id not in archived_now}
+                counts = {kind: sum(len(row[kind]) for row in data.values())
+                          for kind in result['source_dates']}
+                result.update(source_counts=counts, purchases=counts.get('achats', 0),
+                              entries=counts.get('pointages', 0), archived_skipped=len(skipped))
         if data is not None:
             if any(source_dates[kind] < previous_day for key in data if key in rows
                    for kind, previous_day in _snapshot_dates(rows[key]).items() if kind in source_dates):

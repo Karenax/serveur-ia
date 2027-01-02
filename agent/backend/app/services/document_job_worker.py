@@ -15,6 +15,12 @@ from .project_operator import configured_operator, operator_context
 logger=logging.getLogger(__name__)
 
 
+def _active_projects():
+    """Sous-requête des affaires ouvertes, appliquée avant tout LIMIT."""
+    from ..models import Project
+    return select(Project.id).where(Project.status != 'archived')
+
+
 class DocumentCoordinator:
     def __init__(self, factory, *, storage_root, operator=None):
         self.factory=factory
@@ -39,7 +45,9 @@ class DocumentCoordinator:
     def _scope(self, query):
         if self.operator.project_ids is not None:
             query=query.where(DocumentJob.project_id.in_(self.operator.project_ids))
-        return query
+        # Une affaire archivée conserve ses lots en file, sans dispatch ni reprise
+        # automatique ; les demandes explicites restent possibles après réouverture.
+        return query.where(DocumentJob.project_id.in_(_active_projects()))
 
     def _recover(self):
         # Holding an actual OS lock is the proof of exclusive worker ownership;

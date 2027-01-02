@@ -42,6 +42,8 @@ _STOPWORDS = {"dans", "avec", "pour", "cette", "sont", "etre", "être", "plus", 
 CAPTURE_TRANSCRIPTION = "capture_transcription"
 DRAFT_SYNTHESIS = "draft_synthesis"
 TRANSCRIPTION_JOBS = {"transcription", CAPTURE_TRANSCRIPTION}
+AUTOMATIC_JOBS = {CAPTURE_TRANSCRIPTION, DRAFT_SYNTHESIS}
+ARCHIVED_ERROR = "Projet archivé : traitement automatique suspendu ; rouvrez le projet pour le reprendre"
 _stop = threading.Event()
 _wake = threading.Event()
 _thread = None
@@ -208,6 +210,41 @@ def _queue(row, kind):
     row.progress, row.cancel_requested, row.error = 0, False, None
 
 
+def _archived_brain_ids(db):
+    """Brain ids of archived ERP projects; automatic audio work never resumes there."""
+    try:
+        from .project_automation import archived_brain_ids
+    except ImportError:  # The automation service is not part of every build.
+        return _archived_brain_ids_fallback()
+    return {str(value) for value in archived_brain_ids(db) or ()}
+
+
+def _archived_brain_ids_fallback():
+    from backend.app.db import SessionLocal as ERP
+    from backend.app.models import BrainLink, Project
+    with ERP() as erp:
+        archived = erp.query(Project.id).filter(Project.status == "archived")
+        return {str(link.brain_project_id) for link in erp.query(BrainLink).filter(BrainLink.project_id.in_(archived))}
+
+
+def _project_archived(db, row):
+    """Report an archived ERP project found through its Brain link or directly by its ERP id."""
+    if str(row.project_id) in _archived_brain_ids(db):
+        return True
+    if not row.erp_project_id:
+        return False
+    from backend.app.db import SessionLocal as ERP
+    from backend.app.models import Project
+    with ERP() as erp:
+        project = erp.get(Project, row.erp_project_id)
+        return bool(project and project.status == "archived")
+
+
+def _park_archived(db, row):
+    row.job_status, row.error = "interrupted", ARCHIVED_ERROR
+    db.commit()
+
+
 def _captured_meeting(db, row):
     from sqlalchemy import select
     from app.meeting_session_models import MeetingSession
@@ -226,6 +263,8 @@ def queue_captured_meeting(db, session):
     row = db.get(MeetingRecording, session.recording_id)
     if (row and row.erp_project_id == session.project_id and row.project_id == session.brain_project_id
             and row.job_status == 'idle' and not row.segments):
+        if _project_archived(db, row):
+            return  # Archived project: nothing is queued, the capture stays available.
         _queue(row, CAPTURE_TRANSCRIPTION)
         _wake.set()
 
@@ -587,6 +626,9 @@ def run_job(recording_id):
         if row is None or row.job_status != 'queued':
             return False
         kind = row.job_kind
+        if kind in AUTOMATIC_JOBS and _project_archived(db, row):
+            _park_archived(db, row)
+            return False
         if kind not in TRANSCRIPTION_JOBS:
             db.close()
             _run_job(recording_id)
@@ -607,6 +649,12 @@ def run_job(recording_id):
 
 def _run_job(recording_id):
     with SessionLocal() as db:
+        queued = db.get(MeetingRecording, recording_id)
+        if (queued is not None and queued.job_status in BUSY and queued.job_kind in AUTOMATIC_JOBS
+                and _project_archived(db, queued)):
+            # Rechecked before the effective start, even for a job already in the queue.
+            _park_archived(db, queued)
+            return
         claimed = db.query(MeetingRecording).filter_by(id=recording_id, job_status="queued").update(
             {"job_status": "running"}, synchronize_session=False)
         db.commit()
@@ -642,7 +690,8 @@ def _run_job(recording_id):
                 current.summary_model = cfg.get("model", "")
                 current.stage = "draft"
             current.progress, current.job_status, current.error = 100, "completed", None
-            if kind == CAPTURE_TRANSCRIPTION and current.segments:
+            if (kind == CAPTURE_TRANSCRIPTION and current.segments
+                    and not _project_archived(db, current)):
                 _queue(current, DRAFT_SYNTHESIS)
             action = 'transcription' if kind in TRANSCRIPTION_JOBS else 'synthesis'
             db.add(AuditLog(event_type=f"meeting.{action}.completed.v1", project_id=current.project_id,
@@ -667,12 +716,21 @@ def start_worker():
         if _thread and _thread.is_alive():
             return
         with SessionLocal() as db:
-            automatic = {CAPTURE_TRANSCRIPTION, DRAFT_SYNTHESIS}
+            archived = _archived_brain_ids(db)
+            automatic = set(AUTOMATIC_JOBS)
+            if archived:
+                # Archived projects are parked before the worker starts, so no job is selected again.
+                db.query(MeetingRecording).filter(MeetingRecording.job_kind.in_(automatic),
+                    MeetingRecording.job_status.in_(BUSY | {'interrupted'}),
+                    MeetingRecording.project_id.in_(archived)).update(
+                    {"job_status": "interrupted", "error": ARCHIVED_ERROR}, synchronize_session=False)
+            scope = [MeetingRecording.project_id.notin_(archived)] if archived else []
             db.query(MeetingRecording).filter(MeetingRecording.job_kind.in_(automatic),
-                MeetingRecording.job_status.in_(BUSY), MeetingRecording.cancel_requested.is_(True)).update(
+                MeetingRecording.job_status.in_(BUSY), MeetingRecording.cancel_requested.is_(True), *scope).update(
                 {"job_status": "cancelled", "error": "Traitement interrompu ; données conservées"}, synchronize_session=False)
             db.query(MeetingRecording).filter(MeetingRecording.job_kind.in_(automatic),
-                MeetingRecording.job_status.in_({'running', 'interrupted'}), MeetingRecording.cancel_requested.is_(False)).update(
+                MeetingRecording.job_status.in_({'running', 'interrupted'}), MeetingRecording.cancel_requested.is_(False),
+                *scope).update(
                 {"job_status": "queued", "stage": "queued", "progress": 0, "error": None}, synchronize_session=False)
             db.query(MeetingRecording).filter(MeetingRecording.job_kind.notin_(automatic), MeetingRecording.job_status.in_(BUSY)).update(
                 {"job_status": "interrupted", "error": "Serveur relancé ; reprendre le traitement depuis l’audio conservé"}, synchronize_session=False)

@@ -15,7 +15,6 @@ import secrets
 import tempfile
 import threading
 
-from kiara_shared.agent_http import PROJECT_PROGRESS_EXTRACTION_TOKENS
 from remote import AccessStore, serve_gateway
 
 ENGINE_HOST = '127.0.0.1'
@@ -154,7 +153,7 @@ def main():
                      'Code fictif de recette : %s. Recopie uniquement ce code.' % CODE_EXTRAIT}]
         extraction = {
             'model': 'fred-qwen', 'messages': messages, 'stream': True,
-            'max_tokens': PROJECT_PROGRESS_EXTRACTION_TOKENS, 'temperature': 0,
+            'temperature': 0,
             'reasoning_effort': 'none',
             'chat_template_kwargs': {'enable_thinking': False},
         }

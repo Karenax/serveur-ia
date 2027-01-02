@@ -156,8 +156,10 @@
     return node;
   }
 
-  function clean(value, limit = 240) {
-    return typeof value === 'string' ? value.trim().slice(0, limit) : '';
+  // Les textes du projet sont affichés en entier : seule la mise en forme
+  // (espaces de bord) est normalisée, jamais le contenu métier.
+  function clean(value) {
+    return typeof value === 'string' ? value.trim() : '';
   }
 
   function active(items) {
@@ -384,6 +386,11 @@
     launcher.hidden = state.open;
     iconButton.hidden = true;
     if (state.open) {
+      // La notice occupe la même zone ancrée que le panneau : dès l'ouverture
+      // — lanceur, glissement, notice elle-même ou retour depuis l'icône — elle
+      // est retirée et sa minuterie annulée. Un texte long ne peut donc plus
+      // recouvrir le champ de réponse pendant les douze secondes restantes.
+      dismissToast();
       const item = currentProject();
       if (item?.solicitation) markRead(item.project_id, item.solicitation);
       // Dessiner tout de suite le contenu déjà reçu : l'hôte mesure une hauteur
@@ -571,7 +578,7 @@
     const card = el('article', 'pc-alert');
     card.setAttribute('role', 'note');
     card.append(el('strong', undefined, 'Point de vigilance'),
-      el('p', undefined, clean(alert.why || 'Un point demande votre attention.', 320)));
+      el('p', undefined, clean(alert.why) || 'Un point demande votre attention.'));
     return card;
   }
 
@@ -582,7 +589,7 @@
   function renderQuestion(item, question, batchId, selected) {
     const card = el('article', 'pc-question' + (selected ? ' is-selected' : ''));
     card.dataset.key = question.key || '';
-    const label = clean(question.question || question.why || 'Information à préciser', 240);
+    const label = clean(question.question) || clean(question.why) || 'Information à préciser';
     const dismiss = dismissKey(item.project_id, question.key, question.revision);
     const pick = el('button', 'pc-question-pick');
     pick.type = 'button';
@@ -610,8 +617,8 @@
     card.append(pick);
     // Le contexte métier n'est pas déversé par défaut : une seule précision
     // utile, disponible sur demande, et jamais la question répétée.
-    const detail = clean(question.impact || '', 220) ||
-      (question.why && question.why !== label ? clean(question.why, 220) : '');
+    const detail = clean(question.impact) ||
+      (question.why && question.why !== label ? clean(question.why) : '');
     if (detail) {
       const more = el('details', 'pc-context');
       more.append(el('summary', 'pc-context-toggle', 'Contexte'), el('p', 'pc-impact', detail));
@@ -722,7 +729,7 @@
     const outcome = matches[0];
     const revision = Number(outcome.revision);
     if (!Number.isInteger(revision) || revision < 0) return null;
-    const message = clean(outcome.clarification?.message, 320);
+    const message = clean(outcome.clarification?.message);
     if (message) return revision === sent ? {clarification: message} : null;
     if (revision !== sent + 1) return null;
     const status = outcome.value?.status;
@@ -1109,10 +1116,10 @@
   function notificationText(item, batch) {
     const source = batch || item?.solicitation;
     const question = pendingQuestions(item)[0];
-    const label = clean(question?.question || question?.why || '', 160);
+    const label = clean(question?.question || question?.why || '');
     if (label) return label;
-    const caution = clean(active(source?.alerts)[0]?.why || '', 160);
-    return caution || 'Une information est attendue pour ce projet.';
+    const caution = clean(active(source?.alerts)[0]?.why || '');
+    return caution;
   }
 
   // Notice strictement interne : elle ne s'affiche que lorsque le Bureau est
@@ -1130,19 +1137,28 @@
       notificationText(candidate.item, candidate.batch), candidate.projectId);
   }
 
+  // Retrait immédiat de la notice : elle disparaît, sa minuterie est annulée et
+  // le projet qu'elle proposait n'est plus retenu comme destination d'ouverture.
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+    toast.hidden = true;
+    toastProject = '';
+  }
+
   function showToast(projectTitle, message, projectId) {
     toastProject = projectId || '';
     toastTitle.textContent = projectTitle;
     toastText.textContent = message;
     toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.hidden = true; toastProject = ''; }, 12000);
+    toastTimer = setTimeout(dismissToast, 12000);
   }
 
   function openNotice() {
-    toast.hidden = true;
+    // Le clic sur la notice doit conserver le projet à épingler avant le retrait.
     const projectId = toastProject;
-    toastProject = '';
+    dismissToast();
     if (projectId) state.pinned = projectId;
     state.open = true;
     state.expanded = true;

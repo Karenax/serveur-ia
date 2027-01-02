@@ -134,6 +134,8 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
     from backend.app.services.document_job_worker import start_worker as start_documents, stop_worker as stop_documents
     from backend.app.services.project_knowledge_analysis import start_worker as start_knowledge, stop_worker as stop_knowledge
     from backend.app.services.project_autonomy import start_worker as start_autonomy, stop_worker as stop_autonomy
+    from backend.app.services.project_folder_schedule import (start_worker as start_project_folders,
+                                                              stop_worker as stop_project_folders)
     from .services.note_evidence_bridge import start_worker as start_note_bridge, stop_worker as stop_note_bridge
     from .services.live_speech import start_worker as start_live_speech, stop_worker as stop_live_speech
     from .services.meeting_sessions import recover_interrupted
@@ -162,6 +164,7 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
         start('documents', start_documents, stop_documents)
         start('knowledge', start_knowledge, stop_knowledge)
         start('knowledge', start_autonomy, stop_autonomy)
+        start('knowledge', start_project_folders, stop_project_folders)
         start('knowledge', start_note_bridge, stop_note_bridge)
         from .services.native_audio import stop_all
         workers.callback(stop_all)

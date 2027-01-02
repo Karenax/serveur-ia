@@ -11,8 +11,6 @@ from ..project_review_models import ProjectReview
 from . import project_audit_phase
 from .project_dashboard import iso_day
 
-LIMIT = 16
-MAX_FINDINGS = 80
 PRIORITY = {"critical": 0, "important": 1, "watch": 2, "information": 3}
 TARGET_FAMILY = {"jalons": "planning", "pilotage": "planning", "temps": "operations", "documents": "documents"}
 FOCUS = {
@@ -149,7 +147,7 @@ def _planning(db, pid, rows):
                 f"« {active[diagnostic.tache].title} » : {explanation}",
                 identity=diagnostic.tache, cause=explanation.rstrip(".")))
     return checks, {"available": True, "project_end": margins.fin_projet, "dependency_count": len(plan.instantane.liens),
-                    "lines": lines[:LIMIT], "limited": len(lines) > LIMIT}
+                    "lines": lines, "limited": False}
 
 
 def _requirements(db, pid, *, summary=None):
@@ -327,6 +325,8 @@ def observe(db, brain, scope, families, metrics, health, today, refs):
             checks.extend(_reserves(db, pid, rows, deliverables))
     checks.sort(key=lambda finding: (PRIORITY[finding["priority"]], finding.get("due_date") or "9999-12-31",
                                      finding["id"], finding.get("object_id") or ""))
-    audit["limited"] = len(checks) > MAX_FINDINGS or audit.get("purchases_limited", False)
-    audit["checks"] = checks[:MAX_FINDINGS]
+    # Every observed line and constat is kept. The flag only reports a real
+    # remaining limit, never a fixed ceiling.
+    audit["limited"] = bool(audit.get("purchases_limited", False))
+    audit["checks"] = checks
     return audit

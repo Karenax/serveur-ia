@@ -5,6 +5,7 @@ from ..models import Project, Source, SourceArtifact, Proposal, MemoryDatasetMap
 from .ingestion import sha256_bytes, parse_eml, extract_candidates
 from .resolution import choose_candidate, merge_ai_hints, resolve_project
 from .mail_learning import build_learning_context
+from .project_automation import safe_archived_brain_ids
 import json
 from ..config import RAW_DIR
 import uuid
@@ -100,10 +101,26 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     dest = RAW_DIR / f"{h}.eml"
     if not dest.exists():
         dest.write_bytes(raw)
-    from .triage import _real_projects, TRIAGE_THRESHOLD
-    projects = [assigned_project] if assigned_project is not None else _real_projects(db)
+    from .triage import _explicit_reference, _real_projects, TRIAGE_THRESHOLD
+    # L'état d'archive est lu avant toute liste IA : échec fermé si indéterminé.
+    archived = safe_archived_brain_ids(db)
+    manual_target = assigned_project
+    if manual_target is None and candidate_project_id:
+        manual_target = db.get(Project, candidate_project_id)
+    scope = [manual_target] if manual_target is not None else _real_projects(db)
+    archived_scope = [p for p in scope if archived is not None and p.id in archived]
+    # Une affaire archivée n'entre ni dans l'apprentissage, ni dans la
+    # résolution automatique, ni dans les listes transmises à l'IA.
+    projects = [] if archived is None else [p for p in scope if p.id not in archived]
     learning = build_learning_context(db, projects)
     reso = resolve_project(parsed, projects, None, learning)
+    manual_archived = archived is not None and manual_target is not None \
+        and manual_target.id in archived
+    archived_reference = _explicit_reference(parsed, archived_scope)
+
+    def automatic_blocked(project_id: str) -> bool:
+        return archived is None or project_id in archived
+
     # --- IA : boost résolution + extraction ---
     ai_cfg = {}
     ai_used = False
@@ -114,7 +131,8 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
         from .settings_service import get_section
         from .ai_client import classify_email
         ai_cfg = get_section(db, "ai")
-        if ai_cfg.get("enabled") and not defer_analysis:
+        # Attribution manuelle à une archive : source conservée, aucun appel IA.
+        if ai_cfg.get("enabled") and not defer_analysis and archived is not None and not manual_archived:
             proj_dicts = [{"code": p.code, "name": p.name, "aliases": p.aliases or [],
                            **learning.describe(p.id)} for p in projects]
             clf = classify_email({**ai_cfg, "mail_routing_only": assigned_project is None}, parsed["subject"], parsed["body_text"], parsed["sender"], proj_dicts,
@@ -136,11 +154,11 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     if assigned_project is not None:
         project_id = assigned_project.id
         status = "resolved"
-    elif reso["auto"] and not defer_analysis:
+    elif reso["auto"] and not defer_analysis and not automatic_blocked(reso["candidates"][0]["project_id"]):
         project_id = reso["candidates"][0]["project_id"]
         status = "resolved"
-    elif not defer_analysis and candidate_project_id and db.query(Project).filter_by(id=candidate_project_id).first():
-        project_id = candidate_project_id
+    elif not defer_analysis and manual_target is not None:
+        project_id = manual_target.id
         status = "resolved"
     s = Source(source_type="email", status=status, project_id=project_id,
                author=parsed["sender"], participants=parsed["to"] + parsed["cc"],
@@ -164,14 +182,21 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     _audit(db, "source.received.v1", project_id, origin, {"source_id": s.id, "origin_path": origin_path,
                                                           "ai_used": ai_used})
     if status == "resolved":
-        from .projections import enqueue
-        enqueue(db, project_id, "evidence", source_id=s.id)
-        needs_extraction = bool(ai_cfg.get("enabled") and (ai_items is None or parsed["attachments"]))
-        cands = ai_items if ai_items is not None else (
-            [] if needs_extraction else extract_candidates(parsed["body_text"], parsed["subject"]))
-        from .triage import store_mail_candidates
-        item_count = store_mail_candidates(db, s, project_id, cands, 'IA' if ai_items is not None else 'heuristique')
-        if assigned_project is not None or needs_extraction:
+        # Une affaire archivée ne reçoit aucune projection EG2 automatique.
+        target_archived = automatic_blocked(project_id)
+        if not target_archived:
+            from .projections import enqueue
+            enqueue(db, project_id, "evidence", source_id=s.id)
+        needs_extraction = bool(not target_archived and ai_cfg.get("enabled")
+                                and (ai_items is None or parsed["attachments"]))
+        item_count = 0
+        if not target_archived:
+            cands = ai_items if ai_items is not None else (
+                [] if needs_extraction else extract_candidates(parsed["body_text"], parsed["subject"]))
+            from .triage import store_mail_candidates
+            item_count = store_mail_candidates(db, s, project_id, cands,
+                                               'IA' if ai_items is not None else 'heuristique')
+        if not target_archived and (assigned_project is not None or needs_extraction):
             from .mail_enrichment import enqueue as enqueue_enrichment
             enqueue_enrichment(db, s, assigned_project or db.get(Project, project_id),
                                needs_ai=needs_extraction, items=item_count)
@@ -179,18 +204,29 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     else:
         _audit(db, "project.resolution_required.v1", None, "system",
                {"source_id": s.id, "candidates": reso["candidates"]})
-        best = choose_candidate(reso["candidates"], TRIAGE_THRESHOLD)
-        suggested = best if best and any(p.id == best["project_id"] for p in projects) else None
+        best = choose_candidate([c for c in reso["candidates"]
+                                 if not automatic_blocked(c["project_id"])], TRIAGE_THRESHOLD)
+        explicit_best = bool(best and {"explicit_code", "explicit_alias"}
+                             & set(best.get("reasons", [])))
+        # Référence exacte à une archive : pas de bascule automatique vers une
+        # autre affaire sur un indice faible.
+        archive_blocks_auto = archived_reference and not explicit_best
+        suggested = None if archive_blocks_auto else (
+            best if best and any(p.id == best["project_id"] for p in projects) else None)
+        proposal_value = {"candidates": reso["candidates"]}
+        if archive_blocks_auto:
+            proposal_value["archived_reference"] = True
         proposal = Proposal(project_id=suggested["project_id"] if suggested else None,
                         source_id=s.id, kind="project_attach",
                         subject=f"Rattacher mail: {parsed['subject'][:100]}",
-                        value=json.dumps({"candidates": reso["candidates"]}, ensure_ascii=False),
+                        value=json.dumps(proposal_value, ensure_ascii=False),
                         confidence=suggested["score"] if suggested else 0.3,
                         reason=("suggestion de projet : " + ", ".join(suggested.get("reasons", [])))
-                        if suggested else "résolution ambiguë")
+                        if suggested else ("référence à une affaire archivée : classement manuel"
+                                           if archive_blocks_auto else "résolution ambiguë"))
         db.add(proposal)
         db.flush()
-        if not defer_analysis:
+        if not defer_analysis and not archive_blocks_auto:
             from .triage import auto_classify_proposal
             if auto_classify_proposal(db, proposal, ai_cfg):
                 auto_classified = True
@@ -205,7 +241,8 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     if assigned_project is not None or (status == "resolved" and not auto_classified and needs_extraction):
         from .mail_enrichment import wake
         wake()
-    return result, None if auto_classified or assigned_project is not None else project_id
+    terminal_blocked = bool(project_id and automatic_blocked(project_id))
+    return result, None if auto_classified or assigned_project is not None or terminal_blocked else project_id
 
 
 DEFAULT_WATCH_DIR = str(Path.home() / "Downloads" / "Infomaniak-IA")

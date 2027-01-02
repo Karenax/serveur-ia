@@ -15,7 +15,24 @@ _stop = threading.Event()
 AUTO_BATCH = 20
 MIN_RETRY_SECONDS = 60
 MAX_RETRY_SECONDS = 3600
-_state = {'running': False, 'total': 0, 'processed': 0, 'indexed': 0, 'failed': 0, 'error': None}
+_state = {'running': False, 'total': 0, 'processed': 0, 'indexed': 0, 'failed': 0, 'skipped': 0, 'error': None}
+
+
+def _archived_brain_ids(db):
+    """Brain ids of archived ERP projects; automatic retries never resume there."""
+    try:
+        from .project_automation import archived_brain_ids
+    except ImportError:  # The automation service is not part of every build.
+        return _archived_brain_ids_fallback()
+    return {str(value) for value in archived_brain_ids(db) or ()}
+
+
+def _archived_brain_ids_fallback():
+    from backend.app.db import SessionLocal as ERPSession
+    from backend.app.models import BrainLink, Project
+    with ERPSession() as erp:
+        archived = erp.query(Project.id).filter(Project.status == 'archived')
+        return {str(link.brain_project_id) for link in erp.query(BrainLink).filter(BrainLink.project_id.in_(archived))}
 
 
 def snapshot(db):
@@ -28,7 +45,11 @@ def snapshot(db):
 
 def reconcile(db):
     from ..workspace_models import MailEnrichmentJob
+    archived = _archived_brain_ids(db)
     for job in db.query(MailEnrichmentJob).filter_by(status='failed', stage='memory'):
+        if str(job.project_id) in archived:
+            # Archived project: the job and its projections stay untouched for an explicit resume.
+            continue
         if not job.projection_ids:
             continue
         rows = db.query(MemoryProjection).filter(MemoryProjection.id.in_(job.projection_ids)).all()
@@ -38,7 +59,7 @@ def reconcile(db):
     db.commit()
 
 
-def _run(ids):
+def _run(ids, automatic=False):
     from .memory_factory import get_memory_adapter
     from .projections import process
     try:
@@ -47,6 +68,16 @@ def _run(ids):
                 break
             with SessionLocal() as db:
                 row = db.get(MemoryProjection, pid)
+                # Re-read the archive state for every automatic projection right
+                # before its effective processing: a project archived during the
+                # batch (or reopened) is honoured without waiting for the next pass.
+                archived = _archived_brain_ids(db) if automatic and row is not None else set()
+                if automatic and row is not None and str(row.project_id) in archived:
+                    # Rechecked right before the effective start: never resume an archived project.
+                    with _lock:
+                        _state['processed'] += 1
+                        _state['skipped'] = _state.get('skipped', 0) + 1
+                    continue
                 # Never touch an already indexed, obsolete, or manually changed entry.
                 counts = asyncio.run(process(db, get_memory_adapter(SessionLocal), projection_ids=[pid], limit=1)) if row and row.status in {'failed', 'pending'} else {}
                 if counts.get('failed') and row and row.status in {'failed', 'pending'}:
@@ -76,6 +107,9 @@ def start(db, automatic=False):
         if not _state['running']:
             query = db.query(MemoryProjection)
             if automatic:
+                archived = _archived_brain_ids(db)
+                if archived:
+                    query = query.filter(MemoryProjection.project_id.notin_(archived))
                 cutoff = datetime.now(timezone.utc) - timedelta(seconds=MIN_RETRY_SECONDS)
                 query = query.filter(MemoryProjection.status.in_(['failed', 'pending']),
                                      MemoryProjection.projected_at <= cutoff)
@@ -85,10 +119,10 @@ def start(db, automatic=False):
             if automatic:
                 query = query.limit(AUTO_BATCH)
             ids = [row.id for row in query.all()]
-            _state.update(running=bool(ids), total=len(ids), processed=0, indexed=0, failed=0, error=None)
+            _state.update(running=bool(ids), total=len(ids), processed=0, indexed=0, failed=0, skipped=0, error=None)
             _stop.clear()
             if ids:
-                _thread = threading.Thread(target=_run, args=(ids,), daemon=True, name='memory-recovery')
+                _thread = threading.Thread(target=_run, args=(ids, automatic), daemon=True, name='memory-recovery')
                 _thread.start()
     return snapshot(db)
 

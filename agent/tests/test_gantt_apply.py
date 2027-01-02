@@ -260,6 +260,77 @@ def test_import_gan_applique_cree_taches_ressources_et_affectations(store):
         assert journal.value['structure']['affectations'] == 2
 
 
+def test_import_gan_aligne_le_statut_metier_sur_l_avancement(store):
+    """Un .gan importé laisse le cockpit cohérent : 100 terminé, 1..99 en cours, 0 à faire."""
+    from backend.app.services import project_cockpit
+    from backend.app.services.gantt.gan.import_service import apercu_import
+
+    factory, ids = store
+    contenu = (b'<project version="3.3.3330" locale="fr_FR"><tasks>'
+               b'<task id="1" name="Terminee" start="2026-11-24" duration="2" complete="100"/>'
+               b'<task id="2" name="En cours" start="2026-11-24" duration="2" complete="40"/>'
+               b'<task id="3" name="A faire" start="2026-11-25" duration="2" complete="0"/>'
+               b'</tasks></project>')
+    operations = tuple(apercu_import(contenu, mode='nouveau').operations)
+    appliquer(factory, ids['projet'], demande_lot(ids, operations, 'import-statuts'))
+    with factory() as db:
+        statuts = {row.title: row.status for row in
+                   db.query(Task).filter(Task.title.in_(['Terminee', 'En cours', 'A faire']))}
+        assert statuts == {'Terminee': 'done', 'En cours': 'in_progress', 'A faire': 'todo'}
+        # Le cockpit ne relance pas une tâche terminale dans ses échéances.
+        echeances = {ligne['title']: ligne['status']
+                     for ligne in project_cockpit._deadlines(db, ids['projet'])}
+        assert 'Terminee' not in echeances
+        assert echeances['En cours'] == 'in_progress' and echeances['A faire'] == 'todo'
+
+
+def test_avancement_modifie_synchronise_le_statut_metier(client, store):
+    """Une modification d'avancement dans le diagramme met le statut métier à jour."""
+    http, ids = client
+    factory, _ = store
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator('test-gantt', 'owner')):
+        _appliquer_depuis_etat(http, chemin, [
+            {'type': 'tache_modifier', 'valeurs': {'cle': ids['tache'], 'avancement': 30}},
+        ], 'avancement-en-cours')
+    with factory() as db:
+        assert db.get(Task, ids['tache']).status == 'in_progress'
+    with operator_context(Operator('test-gantt', 'owner')):
+        etat = _appliquer_depuis_etat(http, chemin, [
+            {'type': 'tache_modifier', 'valeurs': {'cle': ids['tache'], 'avancement': 100}},
+        ], 'avancement-termine')
+    with factory() as db:
+        assert db.get(Task, ids['tache']).status == 'done'
+    assert next(t['avancement'] for t in etat['instantane']['taches']
+                if t['cle'] == ids['tache']) == 100
+
+
+@pytest.mark.parametrize('etat_humain', ['blocked', 'cancelled'])
+def test_avancement_ne_reveille_pas_un_etat_humain(store, etat_humain):
+    """Bloqué ou annulé dans le cockpit reste tel quel malgré l'avancement du fichier."""
+    factory, ids = store
+    with transaction(factory) as db:
+        db.get(Task, ids['tache']).status = etat_humain
+    operations = [{'type': 'tache_modifier',
+                   'valeurs': {'cle': ids['tache'], 'avancement': 100}}]
+    appliquer(factory, ids['projet'], demande_lot(ids, operations, 'avancement-etat-humain'))
+    with factory() as db:
+        assert db.get(Task, ids['tache']).status == etat_humain
+
+
+def test_edition_sans_avancement_ne_change_pas_le_statut(store):
+    """Une édition de titre ou de durée ne défait pas un statut posé par une personne."""
+    factory, ids = store
+    with transaction(factory) as db:
+        db.get(Task, ids['tache']).status = 'done'
+    operations = [{'type': 'tache_modifier',
+                   'valeurs': {'cle': ids['tache'], 'nom': 'Revue', 'duree': 3}}]
+    appliquer(factory, ids['projet'], demande_lot(ids, operations, 'edition-sans-avancement'))
+    with factory() as db:
+        tache = db.get(Task, ids['tache'])
+        assert (tache.status, tache.title) == ('done', 'Revue')
+
+
 def test_import_gan_ignore_les_jalons_sans_perdre_les_taches():
     """Le jalon d'un fichier reste dans le format mais n'entre pas dans le projet."""
     from pathlib import Path as _Path
@@ -661,9 +732,9 @@ def test_route_apply_refuse_un_apercu_perime(client):
         reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
     assert reponse.status_code == 409
     assert 'Aperçu différent' in reponse.json()['detail']
-def demande_lot(ids, operations, request_id='demande-creation'):
+def demande_lot(ids, operations, request_id='demande-creation', revision=0):
     simulation_ = simulation.simuler(instantane(ids['tache']), operations)
-    return Demande(request_id, 0, simulation_.condensat, simulation_.version_moteur,
+    return Demande(request_id, revision, simulation_.condensat, simulation_.version_moteur,
                    instantane(ids['tache']), tuple(operations))
 
 

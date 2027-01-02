@@ -37,6 +37,7 @@ from .diagnostic_errors import diagnostic_message
 from .ingestion import extract_candidates
 from .resolution import choose_candidate, merge_ai_hints, resolve_project
 from .mail_learning import build_learning_context, reply_headers
+from .project_automation import safe_archived_brain_ids
 
 DIVERS_CODE = "DIVERS"
 DIVERS_NAME = "Divers — mails non classés"
@@ -63,6 +64,24 @@ def _real_projects(db: Session) -> list[Project]:
     trop courant pour servir de signal)."""
     from .project_access import filter_brain
     return [p for p in filter_brain(db.query(Project), Project.id).all() if (p.code or "").upper() != DIVERS_CODE]
+
+
+def _explicit_reference(parsed: dict, projects: list) -> bool:
+    """Référence exacte (code ou alias métier) à l'un de ces projets."""
+    if not projects:
+        return False
+    result = resolve_project(parsed, projects, None, None)
+    return any({"explicit_code", "explicit_alias"} & set(c.get("reasons", []))
+               for c in result["candidates"])
+
+
+def _archived_reference_marked(proposal: Proposal) -> bool:
+    """Suggestion construite alors que le mail citait une affaire archivée."""
+    try:
+        payload = json.loads(proposal.value or "{}")
+    except (TypeError, ValueError):
+        return False
+    return bool(isinstance(payload, dict) and payload.get("archived_reference"))
 
 
 def _mail_text(db: Session, source: Source, *, attachments=False) -> str:
@@ -113,7 +132,20 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
                     offset: int, force: bool, source_ids: list[str] | None,
                     run_id: str | None) -> dict:
     divers = ensure_divers_project(db)
-    projects = _real_projects(db)
+    stats = {"scanned": 0, "triaged": 0, "divers": 0,
+             "skipped": 0, "auto_classified": 0, "errors": [], "force": force}
+    # Échec fermé : sans état d'archive fiable, aucune analyse automatique.
+    archived = safe_archived_brain_ids(db)
+    if archived is None:
+        stats["errors"].append({"source_id": None,
+                                "error": "État d’archive des affaires indisponible ; analyse automatique suspendue."})
+        return stats
+    # Une affaire archivée n'entre ni dans le profil d'apprentissage, ni dans
+    # les listes transmises à l'IA, ni dans la résolution automatique. Elle ne
+    # sert qu'à détecter une référence exacte qui interdirait une bascule.
+    candidates = _real_projects(db)
+    archived_projects = [p for p in candidates if p.id in archived]
+    projects = [p for p in candidates if p.id not in archived]
     learning = build_learning_context(db, projects)
     proj_dicts = [{"code": p.code, "name": p.name, "aliases": p.aliases or [], **learning.describe(p.id)}
                   for p in projects]
@@ -123,8 +155,6 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
         query = query.filter(Source.id.in_(source_ids))
     pendings = (query.order_by(Source.received_at.asc(), Source.id.asc())
                 .offset(max(0, offset)).limit(min(max(1, limit), 1000)).all())
-    stats = {"scanned": 0, "triaged": 0, "divers": 0,
-             "skipped": 0, "auto_classified": 0, "errors": [], "force": force}
     for s in pendings:
         if stats["triaged"] + len(stats["errors"]) >= limit:
             break
@@ -141,6 +171,7 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
                       **reply_headers(meta, s.original_uri),
                       "attachments": meta.get("attachments", [])}
             reso = resolve_project(parsed, projects, None, learning)
+            archived_reference = _explicit_reference(parsed, archived_projects)
             ai_summary = ""
             if ai_cfg and ai_cfg.get("enabled"):
                 from .ai_client import classify_email
@@ -170,29 +201,49 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
                 o.status = "rejected"
                 db.add(ValidationDecision(proposal_id=o.id, decision="reject",
                                           actor="triage", comment="remplacée par proposition de tri"))
-            best = choose_candidate(reso["candidates"], TRIAGE_THRESHOLD)
+            eligible = [c for c in reso["candidates"] if c["project_id"] not in archived]
+            best = choose_candidate(eligible, TRIAGE_THRESHOLD)
+            explicit_best = bool(best and {"explicit_code", "explicit_alias"}
+                                 & set(best.get("reasons", [])))
+            # Une référence exacte à une affaire archivée interdit une bascule
+            # automatique vers une autre affaire sur un indice faible.
+            archive_blocks_auto = archived_reference and not explicit_best
+            if archive_blocks_auto:
+                best = None
             if best:
                 target_id, confidence = best["project_id"], float(best["score"])
                 reason = "triage IA : " + ", ".join(best.get("reasons", []))
+            elif divers.id in archived:
+                # Le filet DIVERS est lui aussi archivé : aucune suggestion
+                # automatique, le mail reste à traiter manuellement.
+                db.rollback()
+                stats["skipped"] += 1
+                continue
             else:
                 target_id, confidence = divers.id, 0.35
-                reason = ("triage IA : plusieurs projets possibles → DIVERS"
-                          if reso["candidates"] and reso["candidates"][0]["score"] >= TRIAGE_THRESHOLD
-                          else "triage IA : aucun projet fiable → DIVERS")
+                if archive_blocks_auto:
+                    reason = "triage IA : affaire archivée → classement manuel dans DIVERS"
+                elif eligible and eligible[0]["score"] >= TRIAGE_THRESHOLD:
+                    reason = "triage IA : plusieurs projets possibles → DIVERS"
+                elif reso["candidates"] and not eligible:
+                    reason = ("triage IA : affaire archivée → classement manuel dans DIVERS")
+                else:
+                    reason = "triage IA : aucun projet fiable → DIVERS"
                 stats["divers"] += 1
+            proposal_value = {"sender": parsed["sender"], "subject": parsed["subject"],
+                              "summary": ai_summary, "candidates": reso["candidates"]}
+            if archive_blocks_auto:
+                proposal_value["archived_reference"] = True
             proposal = Proposal(
                 project_id=target_id, source_id=s.id, kind="project_attach",
                 subject=f"Classer : {parsed['subject'][:120] or '(sans objet)'}",
-                value=json.dumps({"sender": parsed["sender"], "subject": parsed["subject"],
-                                  "summary": ai_summary,
-                                  "candidates": reso["candidates"]},
-                                 ensure_ascii=False),
+                value=json.dumps(proposal_value, ensure_ascii=False),
                 confidence=confidence, reason=reason)
             db.add(proposal)
             db.add(AuditLog(event_type="triage.proposed.v1", project_id=target_id,
                             actor="triage", payload={"source_id": s.id}, correlation_id=run_id))
             db.flush()
-            if auto_classify_proposal(db, proposal, ai_cfg):
+            if not archive_blocks_auto and auto_classify_proposal(db, proposal, ai_cfg, archived=archived):
                 stats["auto_classified"] += 1
             else:
                 db.commit()
@@ -272,30 +323,58 @@ def auto_classification_threshold(db: Session) -> float:
         return 0.75
 
 
-def auto_classification_target(db: Session, proposal: Proposal) -> tuple[str, float] | None:
-    """Recover the selected candidate of a historical DIVERS fallback."""
+def _auto_classification_target(db: Session, proposal: Proposal,
+                                archived: set[str] | None) -> tuple[str, float] | None:
+    """Cible automatique d'une proposition, hors affaires archivées.
+
+    Aucune cible archivée (Brain ou affaire ERP liée) n'est jamais retenue,
+    y compris dans une ancienne proposition DIVERS.
+    """
     threshold = auto_classification_threshold(db)
     if proposal.kind != "project_attach" or proposal.status != "pending":
         return None
     project = db.get(Project, proposal.project_id) if proposal.project_id else None
     if not project:
         return None
+    if archived is None:  # échec fermé : état d'archive indéterminé
+        return None
+    archived_reference = _archived_reference_marked(proposal)
     if (project.code or "").upper() != DIVERS_CODE:
+        if project.id in archived or archived_reference:
+            return None
         return ((project.id, proposal.confidence) if proposal.confidence is not None
                 and threshold <= proposal.confidence <= 1.0 else None)
     from .resolution import proposal_details
-    candidate = choose_candidate(proposal_details(proposal.value, proposal.project_id)["candidates"], threshold)
+    candidates = [c for c in proposal_details(proposal.value, proposal.project_id)["candidates"]
+                  if c.get("project_id") not in archived]
+    candidate = choose_candidate(candidates, threshold)
+    if archived_reference and candidate and not (
+            {"explicit_code", "explicit_alias"} & set(candidate.get("reasons", []))):
+        return None
     if candidate and threshold <= candidate["score"] <= 1.0:
         target = db.get(Project, candidate["project_id"])
-        if target and (target.code or "").upper() != DIVERS_CODE:
+        if target and target.id not in archived and (target.code or "").upper() != DIVERS_CODE:
             return target.id, float(candidate["score"])
     return None
 
 
-def auto_classify_proposal(db: Session, proposal: Proposal, ai_cfg: dict | None = None) -> bool:
+def auto_classification_target(db: Session, proposal: Proposal) -> tuple[str, float] | None:
+    """Cible automatique d'une proposition, archive relue à l'instant."""
+    return _auto_classification_target(db, proposal, safe_archived_brain_ids(db))
+
+
+# Référence d'origine : la passe en lot réutilise l'archive lue une seule fois
+# tant que la fonction n'a pas été remplacée (recette, instrumentation).
+_ARCHIVED_TARGET = auto_classification_target
+
+
+def auto_classify_proposal(db: Session, proposal: Proposal, ai_cfg: dict | None = None, *,
+                           archived: set[str] | None = None) -> bool:
     """Apply the configured threshold to pending email decisions under the write guard."""
     threshold = auto_classification_threshold(db)
-    selection = auto_classification_target(db, proposal)
+    if archived is None:  # appel direct : relire l'archive une fois
+        archived = safe_archived_brain_ids(db)
+    selection = _auto_classification_target(db, proposal, archived)
     if not selection:
         return False
     project = db.get(Project, selection[0])
@@ -309,10 +388,14 @@ def auto_classify_proposal(db: Session, proposal: Proposal, ai_cfg: dict | None 
     if not active:
         return False
     db.refresh(proposal)
-    selection = auto_classification_target(db, proposal)
+    selection = _auto_classification_target(db, proposal, archived)
     if not selection or selection[0] != project.id:
         return False
     if any(p.id != proposal.id and p.project_id != project.id for p in _pending_attaches(db, source.id)):
+        return False
+    # L'analyse peut avoir duré : relire l'archive juste avant de classer.
+    current = safe_archived_brain_ids(db)
+    if current is None or project.id in current:
         return False
     if proposal.project_id != project.id:
         proposal.project_id, proposal.confidence = selection
@@ -330,15 +413,22 @@ def auto_classify_proposal(db: Session, proposal: Proposal, ai_cfg: dict | None 
 def auto_classify_pending(db: Session, ai_cfg: dict | None = None) -> dict:
     """Apply the configured threshold to existing pending suggestions, preserving human decisions."""
     with TRIAGE_LOCK:
+        archived = safe_archived_brain_ids(db)
+        if archived is None:
+            return {"eligible": 0, "auto_classified": 0, "skipped": 0, "errors": [{
+                "proposal_id": None,
+                "error": "État d’archive des affaires indisponible ; classement automatique suspendu."}]}
         ids = [row.id for row in db.query(Proposal).join(Source, Proposal.source_id == Source.id).filter(
             Proposal.kind == "project_attach", Proposal.status == "pending",
             Source.status == "resolution_pending", Source.source_type == "email").all()
-               if auto_classification_target(db, row)]
+               if (_auto_classification_target(db, row, archived)
+                   if auto_classification_target is _ARCHIVED_TARGET
+                   else auto_classification_target(db, row))]
         result = {"eligible": len(ids), "auto_classified": 0, "skipped": 0, "errors": []}
         for pid in ids:
             try:
                 proposal = db.get(Proposal, pid)
-                if proposal and auto_classify_proposal(db, proposal, ai_cfg):
+                if proposal and auto_classify_proposal(db, proposal, ai_cfg, archived=archived):
                     result["auto_classified"] += 1
                 else:
                     db.rollback()
@@ -409,9 +499,18 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
     source.project_id = project.id
     source.status = "resolved"
     db.flush()
-    enqueue(db, project.id, "evidence", source_id=source.id)
+    # Une affaire archivée (Brain ou ERP lié) ne reçoit aucune projection EG2,
+    # aucun item ni enrichissement automatique, même après une validation
+    # humaine : la source reste rattachée et consultable. Échec fermé si l'état
+    # d'archive est inconnu.
+    archived = safe_archived_brain_ids(db)
+    target_blocked = archived is None or project.id in archived
+    if not target_blocked:
+        enqueue(db, project.id, "evidence", source_id=source.id)
     deferred = defer_enrichment and source.source_type == "email"
-    n_items = 0 if deferred and ai_cfg and ai_cfg.get("enabled") else _extract_items(db, source, project.id, ai_cfg)
+    mail_blocked = source.source_type == "email" and target_blocked
+    n_items = 0 if target_blocked or (deferred and ai_cfg and ai_cfg.get("enabled")) \
+        else _extract_items(db, source, project.id, ai_cfg)
     # Les autres propositions de rattachement de cette source deviennent caduques.
     for old in db.query(Proposal).filter_by(
             source_id=source.id, kind="project_attach", status="pending").all():
@@ -421,7 +520,7 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
     db.add(AuditLog(event_type="source.processed.v1", project_id=project.id,
                     actor=actor, payload={"source_id": source.id, "items": n_items}))
     enrichment = None
-    if deferred:
+    if deferred and not mail_blocked:
         from .mail_enrichment import enqueue
         enrichment = enqueue(db, source, project, bool(ai_cfg and ai_cfg.get("enabled")), n_items)
     db.commit()
@@ -430,7 +529,7 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
     if enrichment:
         from .mail_enrichment import wake
         wake()
-    else:
+    elif not deferred and not target_blocked:
         asyncio.run(process(db, mem))
     return {"source_id": source.id, "project_id": project.id,
             "status": "resolved", "items": n_items,

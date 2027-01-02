@@ -15,7 +15,6 @@ OPEN = {"ouverte", "ouvert", "en cours", "commandee", "commande", "partiellement
         "partiellement livre", "non livree", "non livre"}
 CLOSED = {"soldee", "solde", "cloturee", "cloture", "annulee", "annule", "receptionnee", "receptionne",
           "livree", "livre"}
-LIMIT = 16
 
 
 def _late_lines(rows, today, *, client=False):
@@ -77,7 +76,7 @@ def observe_purchases(db, brain, scope, health, today, refs, focus):
                 proof = progress_evidence.load_proof(db, brain, scope, ref)
                 if proof:
                     mail.append(proof["text"])
-    for stream, reference, line, due in late[:LIMIT]:
+    for stream, reference, line, due in late:
         quoted_reference = re.compile(r"(?<!\w)" + re.escape(reference) + r"(?!\w)", re.IGNORECASE)
         matched = len(reference) >= 4 and any(quoted_reference.search(body) for body in mail)
         reply = ("Un échange attribué mentionne cette commande ; vérifier s’il contient une réponse exploitable."
@@ -91,4 +90,5 @@ def observe_purchases(db, brain, scope, health, today, refs, focus):
             due_date=due, observed_on=today, dates={"due_date": due, "observed_on": today},
             gap=gap, gap_unit="days", state="overdue", search_reference=reference,
             attributed_exchange=matched, exchanges_examined=bool(mail), cause=reply.rstrip(".")))
-    return coverage, checks, len(late) > LIMIT
+    # All late lines are reported; no fixed ceiling hides the rest.
+    return coverage, checks, False
