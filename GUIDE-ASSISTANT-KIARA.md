@@ -58,6 +58,19 @@ attends la confirmation avant de considérer la modification comme acquise.
 Dans les propriétés du Gantt, **Retour à Général** permet de quitter les
 ressources ou les champs personnalisés sans fermer les propriétés.
 
+## Naviguer avec Kiara sur Windows
+
+Dans le Bureau 4.0.81, appuyez sur **Ctrl + Maj + B** pour ouvrir **Navigateur** à côté de Conversations. La première ouverture télécharge 145,5 Mo depuis Kiara. Les ouvertures suivantes réutilisent le moteur installé sur votre compte Windows. Votre profil Chrome personnel reste séparé.
+
+Choisissez la connexion dans le navigateur.
+
+- **Directe (ce PC)** utilise la connexion Internet de votre poste.
+- **WireGuard (serveur Kiara)** fait passer la navigation et la résolution des noms par le serveur. Le Bureau peut rester connecté en HTTPS via Cloudflare. Si le tunnel est indisponible, rétablissez-le ou choisissez vous-même la connexion directe.
+
+Un changement de connexion ferme les onglets et interrompt le partage. Enregistrez d’abord les formulaires en cours.
+
+Pour demander à Kiara de lire la page active, choisissez **Autoriser Kiara**, puis envoyez votre demande dans Conversations. Kiara peut lire et faire défiler la page. Elle demande votre confirmation avant de cliquer, de remplir un champ, de naviguer ou de transmettre une capture au modèle. **Reprendre la main** coupe le partage. **Arrêter** ferme aussi le navigateur.
+
 ## Explorer ses fichiers
 
 Depuis le Bureau, choisis **Mes fichiers**

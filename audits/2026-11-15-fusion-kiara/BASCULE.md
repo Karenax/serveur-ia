@@ -1,5 +1,15 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison 4.0.81 du Bureau et du portail
+
+Le 2 janvier 2027, le lot 4.0.81 a été signé, qualifié et scellé. Bascule en attente. Le retour prévu est la 4.0.80 du répertoire `4.0.80-sans-hermes`, avec ses binaires Windows et sa règle UDP 51820. Le Bureau Pilote reste inchangé.
+
+Le client Windows passe de 244 751 522 à 247 350 891 octets. [Navigateur](../../GUIDE-ASSISTANT-KIARA.md#naviguer-avec-kiara-sur-windows) installe le complément Chromium 1260, Node et Playwright à la première ouverture. La [procédure de publication](../../maintenance/production/README.md#navigateur-windows-à-la-demande-en-4081) donne les deux empreintes et le chemin de distribution.
+
+Le serveur reprend les modules de production Projets, Basalt et EG2 de la 4.0.80 sans Hermes. Le périmètre comprend le Bureau partagé recompilé, le canal de mise à jour, la livraison du complément, la bibliothèque partagée et le pont WireGuard. Le manifeste serveur a pour SHA-256 `de0377abf6c5ef5d5f6995a85fb7ee8dabea7b7f05ea01c8e3dd5381b95ef624`. Le lot ne promeut pas l’ensemble des changements serveur du dépôt.
+
+Les contrôles du portail et de WebView2 en profil isolé ont couvert les cinq rubriques, 23 vues et les 16 anciennes adresses. L’ancienne adresse Jalons ouvre Tâches. Planning présente trois accès directs et le menu Plus. Le menu et le cadran d’Apparence ont été testés en 720p, 1080p et 1440p. Les 101 contrôles de cloisonnement sur trois comptes fictifs ont réussi. Le portail candidat authentifié a été testé en lecture seule. La recette WebView2 utilise un pont de test. Un essai séparé du relais compilé a confirmé le téléchargement unique du complément et l’absence de repli direct après coupure du tunnel local.
+
 ## Livraison 4.0.80 du Bureau et du portail
 
 Le 1er janvier 2027 à 15 h 10, le serveur, le portail privé, le Bureau Windows installé, le canal signé et le démarrage automatique ont été vérifiés en 4.0.80. Le point de retour immédiat est la 4.0.77. Le candidat reprend la 4.0.77 avec les correctifs locaux du serveur et la suppression du délai de cinq minutes de **Mes fichiers** (commit `7ca182e`). La 4.0.78 est restée candidate et la 4.0.79 est installée dans le Bureau Pilote.
