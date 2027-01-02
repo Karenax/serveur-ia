@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser_window;
 #[cfg(windows)]
 mod desktop_update;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -517,8 +518,13 @@ fn run_recovery(context: tauri::Context<tauri::Wry>, offer: recovery_protocol::R
         std::process::exit(2);
     };
     let input = relay.1.clone();
+    let detach_directory = directory.clone();
     let result = tauri::Builder::default().setup(move |app| {
         let handle = app.handle().clone();
+        app.manage(browser_window::EtatDetachement {
+            data_directory: Some(detach_directory),
+            hidden,
+        });
         let recovery = recovery_window::build(&handle, &offer, directory.clone(), hidden)?;
         let cancel_handle = handle.clone();
         recovery.on_window_event(move |event| {
@@ -751,11 +757,16 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            browser_window::navigateur_detacher,
             gantt_commands::gantt_choisir_fichier,
             gantt_commands::gantt_enregistrer_fichier,
             image_commands::image_enregistrer_png
         ])
         .setup(move |app| {
+            app.manage(browser_window::EtatDetachement {
+                data_directory: profile_directory.clone(),
+                hidden,
+            });
             open_main_window(app.handle(), url, profile_directory, hidden, updates)?;
             Ok(())
         })

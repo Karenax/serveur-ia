@@ -4,8 +4,11 @@ from kiara_shared import linux_releases
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 
 
+BROWSER_PACKAGE = 'browser-1260.tar.xz'
+BROWSER_DOWNLOAD = '/v1/client/browser/1260/download'
+
 ROUTES = frozenset((DESKTOP_RELEASE, DESKTOP_DOWNLOAD, linux_releases.RELEASE, linux_releases.DOWNLOAD,
-                    '/v1/client/kiara4/release', '/v1/client/kiara4/download'))
+                    '/v1/client/kiara4/release', '/v1/client/kiara4/download', BROWSER_DOWNLOAD))
 
 
 def handle(handler, store):
@@ -13,6 +16,8 @@ def handle(handler, store):
         return
     if handler.path in (linux_releases.RELEASE, linux_releases.DOWNLOAD):
         return linux_download(handler, store.home)
+    if handler.path == BROWSER_DOWNLOAD:
+        return browser_download(handler, store.home)
     from releases import DESKTOP_INSTALLER, windows_installer
     if handler.path.endswith('/release'):
         try:
@@ -53,6 +58,16 @@ def linux_download(handler, home):
             return send_installer(handler, stream, release)
     except (OSError, ValueError):
         return handler.respond(503, {'error': {'message': 'Publication Linux indisponible.'}})
+
+
+def browser_download(handler, home):
+    source = home / 'installateurs' / BROWSER_PACKAGE
+    try:
+        stream = source.open('rb')
+    except OSError:
+        return handler.respond(503, {'error': {'message': 'Navigateur Kiara indisponible.'}})
+    with stream:
+        send_installer(handler, stream, {'bytes': source.stat().st_size})
 
 
 def send_installer(handler, stream, release):

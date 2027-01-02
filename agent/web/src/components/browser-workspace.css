@@ -1,0 +1,252 @@
+.kiara-browser {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.workspace-main.workspace-main-browser {
+  max-width: none;
+  padding: 14px 18px 22px;
+}
+
+/* Barre d’adresse, historique et partage ---------------------------------- */
+.kiara-browser-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.kiara-browser-history {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.kiara-browser-history .workspace-icon-button {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.kiara-browser-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.kiara-browser-address .input {
+  flex: 1;
+  min-width: 0;
+  font-variant-ligatures: none;
+}
+.kiara-browser-address .button {
+  white-space: nowrap;
+}
+.kiara-browser-share {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.kiara-browser-connection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+.kiara-browser-connection > label {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.kiara-browser-connection > select {
+  flex: none;
+  max-width: 220px;
+  padding-block: 5px;
+  font-size: 12.5px;
+}
+
+/* Onglets distants -------------------------------------------------------- */
+.kiara-browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.kiara-browser-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.kiara-browser-tab[data-current] {
+  background: var(--surface-muted);
+  border-color: var(--border);
+}
+.kiara-browser-tab > button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 10px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.kiara-browser-tab[data-current] > button {
+  color: var(--ink);
+  font-weight: 650;
+}
+.kiara-browser-tab > button:hover:not(:disabled) {
+  color: var(--accent);
+}
+.kiara-browser-tab-close {
+  flex: none;
+  min-width: 30px;
+  min-height: 30px;
+}
+
+/* Aperçu interactif ------------------------------------------------------- */
+.kiara-browser-viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1280 / 800;
+  max-height: min(62vh, 720px);
+  min-height: 180px;
+  background: #0c1a24;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  /* La saisie passe par l’aperçu : aucune copie en clair dans un champ Kiara. */
+  cursor: text;
+}
+.kiara-browser-viewport:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.kiara-browser-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.kiara-browser-placeholder {
+  margin: 0;
+  padding: 18px;
+  color: #cfe2ec;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Aide et téléchargements ------------------------------------------------- */
+.kiara-browser-hint {
+  margin: 0;
+  max-width: 88ch;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* La saisie passe par l’aperçu : aucune copie en clair dans un champ Kiara. */
+.kiara-browser-viewport .kiara-browser-frame {
+  cursor: crosshair;
+}
+.kiara-browser-downloads {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  padding: 0 12px;
+}
+.kiara-browser-downloads > summary {
+  padding: 9px 0;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.kiara-browser-downloads ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.kiara-browser-downloads p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.kiara-browser-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.kiara-browser-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* Densité ---------------------------------------------------------------- */
+.workspace-compact .kiara-browser {
+  gap: 9px;
+}
+.workspace-compact .kiara-browser-tab > button {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.workspace-compact .kiara-browser-downloads > summary {
+  padding: 7px 0;
+}
+.workspace-compact .kiara-browser-connection > select {
+  padding-block: 3px;
+  font-size: 12px;
+}
+
+/* 720p : la barre d’outils passe sur deux lignes sans perdre l’aperçu. */
+@media (max-width: 900px) {
+  .kiara-browser-address {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .kiara-browser-connection {
+    order: 2;
+  }
+  .kiara-browser-viewport {
+    max-height: min(56vh, 560px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kiara-browser * {
+    transition: none !important;
+  }
+}
+
+/* Fenêtre secondaire détachée : la vue occupe seule toute la fenêtre native. */
+.kiara-browser-detached {
+  padding: 12px 16px 18px;
+}
+.kiara-browser-detached .kiara-browser {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.kiara-browser-detached .kiara-browser-viewport {
+  max-height: min(72vh, 900px);
+}

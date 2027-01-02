@@ -46,6 +46,7 @@ export const P = {
   chevL: ["m14 5-7 7 7 7"],
   chevR: ["m9 5 7 7-7 7"],
   search: ["<circle cx=\"10\" cy=\"10\" r=\"6.5\"/>", "m15 15 5 5"],
+  globe: ["<circle cx=\"12\" cy=\"12\" r=\"9\"/>", "M3 12h18", "M12 3c3.2 3.6 3.2 14.4 0 18M12 3c-3.2 3.6-3.2 14.4 0 18"],
   openExt: ["M14 3h7v7M21 3 10 14M10 3H3v18h18v-7"],
   exportUp: ["M12 15V2m-4 4 4-4 4 4M5 10v11h14V10"],
   tiling: GRID4,

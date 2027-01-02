@@ -37,6 +37,7 @@ type Config struct {
 	WireGuard    WireGuard `json:"wireguard"`
 	APIToken     string    `json:"api_token"`
 	BridgeToken  string    `json:"bridge_token"`
+	BrowserToken string    `json:"browser_token"`
 	ListenPort   int       `json:"listen_port"`
 	LoopbackOnly bool      `json:"loopback_only"`
 	UpstreamPort int       `json:"upstream_port"`
@@ -225,7 +226,7 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 	}
 	// The production launcher requires a fixed port. Ephemeral servers are
 	// local recipes, and a recipe can opt in explicitly when reusing its port.
-	dev := device.NewDevice(tun, udpBind(cfg.LoopbackOnly || cfg.ListenPort == 0), device.NewLogger(device.LogLevelSilent, ""))
+	dev := device.NewDevice(tun, serverBind(cfg.LoopbackOnly || cfg.ListenPort == 0), device.NewLogger(device.LogLevelSilent, ""))
 	defer dev.Close()
 	if dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n%s", private, cfg.ListenPort, commands)) != nil || dev.Up() != nil {
 		return fmt.Errorf("port UDP indisponible ou serveur WireGuard impossible")
@@ -235,6 +236,12 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 		return fmt.Errorf("API virtuelle indisponible")
 	}
 	defer listener.Close()
+	browserListener, e := network.ListenTCPAddrPort(netip.MustParseAddrPort(browserProxyAddress))
+	if e != nil {
+		return fmt.Errorf("proxy navigateur indisponible")
+	}
+	defer browserListener.Close()
+	serveBrowserServer(browserListener, cfg.BrowserToken)
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", cfg.UpstreamPort))
 	proxy := &httputil.ReverseProxy{FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -258,7 +265,7 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 			http.Error(w, "Accès refusé", 403)
 			return
 		}
-		if !transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/history/pages" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
+		if !transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download" || r.URL.Path == "/v1/client/browser/1260/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/history/pages" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
 			http.NotFound(w, r)
 			return
 		}
@@ -399,6 +406,19 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
+	browserPort := 0
+	if cfg.BrowserToken != "" {
+		browserListener, port, e := listenBrowserClient(cfg.BrowserToken, func(ctx context.Context) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(ctx, browserDialTimeout)
+			defer cancel()
+			return network.DialContext(ctx, "tcp", browserProxyAddress)
+		})
+		if e != nil {
+			return e
+		}
+		defer browserListener.Close()
+		browserPort = port
+	}
 	target, _ := url.Parse("http://10.77.0.1:8766")
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, kind, address string) (net.Conn, error) {
@@ -471,7 +491,7 @@ func run() error {
 		}
 		transferLimit := transferBodyLimit(r)
 		transfer := transferLimit >= 0
-		if (r.URL.RawQuery != "" && !transfer) || (!transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/history/pages" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
+		if (r.URL.RawQuery != "" && !transfer) || (!transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download" || r.URL.Path == "/v1/client/browser/1260/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/history/pages" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
 			http.NotFound(w, r)
 			return
 		}
@@ -498,7 +518,7 @@ func run() error {
 			http.Error(w, "Corps JSON trop volumineux", 413)
 			return
 		}
-		if r.Method == "GET" && !transfer && r.URL.Path != "/v1/voice/max/package/download" && r.URL.Path != "/v1/client/download" && r.URL.Path != "/v1/client/android/download" && r.URL.Path != "/v1/client/kiara4/download" {
+		if r.Method == "GET" && !transfer && r.URL.Path != "/v1/voice/max/package/download" && r.URL.Path != "/v1/client/download" && r.URL.Path != "/v1/client/android/download" && r.URL.Path != "/v1/client/kiara4/download" && r.URL.Path != "/v1/client/browser/1260/download" {
 			// Allow handshake retries on remote networks before declaring the tunnel unavailable.
 			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 			defer cancel()
@@ -512,7 +532,7 @@ func run() error {
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 16384}
 	go func() { io.Copy(io.Discard, os.Stdin); server.Close() }()
-	if json.NewEncoder(os.Stdout).Encode(map[string]any{"ready": true, "port": listener.Addr().(*net.TCPAddr).Port}) != nil {
+	if json.NewEncoder(os.Stdout).Encode(map[string]any{"ready": true, "port": listener.Addr().(*net.TCPAddr).Port, "browser_port": browserPort}) != nil {
 		return fmt.Errorf("parent client indisponible")
 	}
 	err = server.Serve(listener)

@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 
 import app_integrations
+from desktop_browser import DesktopBrowser
 from kiara_shared.request_ids import validate_request_id
 from opencode_turn import MODEL, Turn, sources_accessible
 from opencode_note import SharedNote
@@ -42,6 +43,18 @@ def for_profile(remote, profile_path, protect):
         return None
     engine = DesktopEngine(remote, exe, profile_path, mode)
     engine.receipts = Receipts(profile_path.with_suffix(".opencode.sqlite3"), protect)
+    home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(profile_path.parent)
+    engine.browser = DesktopBrowser(
+        Path(sys.executable).parent,
+        profile_path.parent / (profile_path.stem + ".navigateur"),
+        Path(home) / "Downloads" / "Kiara" / profile_path.stem,
+        remote=remote)
+    engine.browser.tunnel = getattr(remote, "browser_tunnel", None)
+    # L'installeur léger peut omettre le navigateur : il est alors téléchargé à
+    # la première ouverture, à condition d'un relais et d'un Bureau compilé.
+    if not engine.browser.installed() and not (
+            getattr(sys, "frozen", False) and callable(getattr(remote, "open", None))):
+        engine.browser = None
     return engine
 
 
@@ -116,7 +129,7 @@ def run_native(exe, root, turn, emit):
         if turn.values.get("project_id"):
             turn.initial_sources = turn.search(turn.values["messages"][-1]["content"][:2000])
         rendered = json.loads(app_integrations.opencode_text(json.dumps(config), base + "/v1", key, MODEL, catalog))
-        if turn.window and turn.vision:
+        if turn.vision and (turn.window or turn.browser_available()):
             rendered["providers"][app_integrations.PROVIDER]["models"][MODEL]["capabilities"]["input"] = ["text", "image"]
         (folder / "opencode.json").write_text(json.dumps(rendered), encoding="utf-8")
         with socket.socket() as sock:
@@ -217,6 +230,7 @@ class DesktopEngine:
         self.active = {}
         self.closed = False
         self.receipts = None
+        self.browser = None
 
     def reconcile(self, request, conversation):
         if not isinstance(request, str) or not isinstance(conversation, str):
@@ -264,6 +278,11 @@ class DesktopEngine:
                 turn.cancel()
             except OSError:
                 pass
+        if self.browser:
+            try:
+                self.browser.close()
+            except (OSError, ValueError):
+                pass
 
     def serve(self, handler, body):
         request = handler.headers.get("X-Qwen-Request", "")
@@ -289,17 +308,21 @@ class DesktopEngine:
                 window = RehearsalWindow(int(os.environ["KIARA_TEST_WINDOW_PID"]), int(os.environ["KIARA_TEST_WINDOW_HANDLE"]))
             except (KeyError, ValueError):
                 return handler.reply(409, {"error": {"message": "Ouvrez la fenêtre de recette avant de lancer ce mode."}})
-        turn = Turn(self.remote, body, request, note, window)
+        turn = Turn(self.remote, body, request, note, window, self.browser)
         with self.lock:
             if request in self.remote.cancelled_requests:
+                turn.cancel()
                 return handler.reply(409, {"error": {"code": "request_cancelled", "message": "Réponse arrêtée."}})
             if self.closed or request in self.active:
+                turn.cancel()
                 return handler.reply(409, {"error": {"message": "Cette demande est déjà en cours ou le Bureau se ferme."}})
             try:
                 fresh = self.receipts.begin(body) if self.receipts else True
             except ValueError as error:
+                turn.cancel()
                 return handler.reply(409, {"error": {"message": str(error)}})
             if not fresh:
+                turn.cancel()
                 return handler.reply(409, {"error": {"message": "Cette demande a déjà été reçue. Rouvrez le fil pour retrouver son résultat."}})
             self.active[request] = turn
 

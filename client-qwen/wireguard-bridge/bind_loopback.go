@@ -3,6 +3,7 @@ package main
 
 import (
 	"net"
+	"runtime"
 	"sync"
 
 	"golang.zx2c4.com/wireguard/conn"
@@ -13,6 +14,19 @@ func udpBind(loopbackOnly bool) conn.Bind {
 		return &loopbackBind{}
 	}
 	return conn.NewDefaultBind()
+}
+
+// hostOS is a variable so the bind selection can be tested for each platform.
+var hostOS = runtime.GOOS
+
+// serverBind selects the Windows server socket. Outside loopback, the standard
+// network bind handles client reconnections more reliably than the ring bind.
+// Recipes and clients keep the existing udpBind behaviour.
+func serverBind(loopbackOnly bool) conn.Bind {
+	if !loopbackOnly && hostOS == "windows" {
+		return conn.NewStdNetBind()
+	}
+	return udpBind(loopbackOnly)
 }
 
 // Local recipes only use IPv4 loopback, including the remote address

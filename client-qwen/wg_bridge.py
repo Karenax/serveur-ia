@@ -100,10 +100,13 @@ class Bridge:
         validate_profile(profile)
         executable=bridge_executable()
         self.key=secrets.token_urlsafe(32)
+        self.browser_token=secrets.token_urlsafe(32)
+        self.browser_port=0
         self.process=subprocess.Popen([str(executable)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
-            self.process.stdin.write(json.dumps({'wireguard':profile['wireguard'],'api_token':profile['token'],'bridge_token':self.key}).encode()+b'\n')
+            self.process.stdin.write(json.dumps({'wireguard':profile['wireguard'],'api_token':profile['token'],
+                                                 'bridge_token':self.key,'browser_token':self.browser_token}).encode()+b'\n')
             self.process.stdin.flush()
             events=queue.Queue()
             threading.Thread(target=lambda:events.put(self.process.stdout.readline()),daemon=True).start()
@@ -111,6 +114,8 @@ class Bridge:
             if not state.get('ready') or not isinstance(state.get('port'),int) or not 1<=state['port']<=65535:
                 raise ValueError(state.get('error','Le moteur WireGuard ne démarre pas.'))
             self.url=f"http://127.0.0.1:{state['port']}"
+            port=state.get('browser_port')
+            self.browser_port=port if type(port) is int and 1<=port<=65535 else 0
         except (OSError,ValueError,queue.Empty) as error:
             self.close()
             raise ValueError('WireGuard ne démarre pas : vérifier l’adresse du serveur et son DNS.') from error

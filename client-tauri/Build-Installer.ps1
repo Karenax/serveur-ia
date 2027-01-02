@@ -7,6 +7,7 @@ param(
     [string]$WorkRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\tauri-work'),
     [string]$Version,
     [switch]$DesktopPilot,
+    [switch]$WithBrowser,
     [string]$InventoryPython = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\build-python\Scripts\python.exe'),
     [string]$SigningTool,
     [string[]]$SigningArguments = @(),
@@ -24,6 +25,9 @@ if ($relayFile.Name -ne 'kiara-relay.exe' -or $relayFile.PSIsContainer) {
 $signed = [bool]$SigningTool
 $distribution = [bool]$Version
 if ($DesktopPilot -and !$distribution) { throw 'Indiquer la version du bureau pilote.' }
+if ($WithBrowser -and !$distribution) {
+    throw "WithBrowser sert à l’installation complète Windows : indiquer Version."
+}
 if ($distribution -and $Version -cnotmatch '^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$') {
     throw 'La version Windows doit avoir trois composantes numériques.'
 }
@@ -184,8 +188,29 @@ try {
         $license = Get-Item -LiteralPath (Join-Path $root 'recherche/opencode-local/LICENSE-opencode.txt')
         $licenseHash = '625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b'
         Copy-VerifiedInput $license (Join-Path $stage $license.Name) $licenseHash
-        $config.bundle.resources = @{ 'installer-input/LICENSE-opencode.txt' = 'LICENSE-opencode.txt' }
     }
+    $resources = @{}
+    if ($OpenCode) { $resources['installer-input/LICENSE-opencode.txt'] = 'LICENSE-opencode.txt' }
+    if ($WithBrowser) {
+        $browserPackage = Join-Path $stage 'browser'
+        & (Join-Path $PSScriptRoot 'Prepare-Browser.ps1') `
+            -Destination $browserPackage `
+            -ClientQwen (Join-Path $root 'client-qwen') `
+            -NodeRoot (Join-Path $root 'toolchain\node')
+        $browserInventoryPath = Join-Path $browserPackage 'inventaire-browser.json'
+        $browserInventory = Get-Content -LiteralPath $browserInventoryPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($browserInventory.prepared_by -cne 'client-tauri/Prepare-Browser.ps1' -or
+            $browserInventory.chromium.executable -cne 'chromium/chrome.exe' -or
+            !(Test-Path -LiteralPath (Join-Path $browserPackage 'chromium\chrome.exe') -PathType Leaf) -or
+            !(Test-Path -LiteralPath (Join-Path $browserPackage 'node\node.exe') -PathType Leaf) -or
+            (Test-Path -LiteralPath (Join-Path $browserPackage 'node.exe') -PathType Leaf) -or
+            !(Test-Path -LiteralPath (Join-Path $browserPackage 'kiara_browser.cjs') -PathType Leaf)) {
+            throw 'Paquet navigateur incomplet ou incohérent.'
+        }
+        $resources['installer-input/browser'] = 'browser'
+        if ($Bundle -eq 'nsis') { $config.bundle.windows.nsis.compression = 'zlib' }
+    }
+    if ($resources.Count) { $config.bundle.resources = $resources }
     $buildProfile = @('--debug')
     if ($distribution) {
         $config.productName = if ($DesktopPilot) { 'Kiara Bureau Pilote' } else { 'Kiara' }
@@ -209,6 +234,10 @@ try {
         $inputs += @{ name = 'opencode.exe'; source_sha256 = $nativeHash; bundled_sha256 = $nativeHash }
         $inputs += @{ name = $license.Name; source_sha256 = $licenseHash; bundled_sha256 = $licenseHash }
     }
+    if ($WithBrowser) {
+        $browserInventoryHash = (Get-FileHash -LiteralPath $browserInventoryPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $inputs += @{ name = 'browser/inventaire-browser.json'; source_sha256 = $browserInventoryHash; bundled_sha256 = $browserInventoryHash }
+    }
     $configPath = Join-Path $stage 'installer.json'
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 
@@ -223,14 +252,29 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "La compilation de l’installateur Kiara a échoué." }
         if ($distribution) {
             $release = Join-Path $env:CARGO_TARGET_DIR 'release'
-            $installer = Join-Path $release "bundle\nsis\$($config.productName)_${Version}_x64-setup.exe"
+            $builtInstaller = Join-Path $release "bundle\nsis\$($config.productName)_${Version}_x64-setup.exe"
+            $installerName = "$($config.productName)_${Version}_x64-setup.exe"
             if ($Bundle -eq 'msi') {
-                $installer = Join-Path $release "bundle\msi\$($config.productName)_${Version}_x64_fr-FR.msi"
+                $builtInstaller = Join-Path $release "bundle\msi\$($config.productName)_${Version}_x64_fr-FR.msi"
+                $installerName = "$($config.productName)_${Version}_x64_fr-FR.msi"
             }
+            if ($WithBrowser) {
+                $installerName = [IO.Path]::GetFileNameWithoutExtension($installerName) + '-complet' + [IO.Path]::GetExtension($installerName)
+            }
+            $installer = Join-Path ([IO.Path]::GetDirectoryName($builtInstaller)) $installerName
             $desktopBinary = Join-Path $release "$($config.mainBinaryName).exe"
             Assert-DesktopSubsystem $desktopBinary
+            if (!(Test-Path -LiteralPath $builtInstaller -PathType Leaf)) {
+                throw "Installateur introuvable : $builtInstaller"
+            }
+            if ($WithBrowser) {
+                if (Test-Path -LiteralPath $installer) {
+                    throw "Une sortie complète porte déjà ce nom, aucune suppression : $installer"
+                }
+                Move-Item -LiteralPath $builtInstaller -Destination $installer
+            }
             $compact = $false
-            if ($OpenCode -and $Bundle -eq 'nsis' -and (Get-Item -LiteralPath $installer).Length -gt 256MB) {
+            if (!$WithBrowser -and $OpenCode -and $Bundle -eq 'nsis' -and (Get-Item -LiteralPath $installer).Length -gt 256MB) {
                 $template = Join-Path $release 'nsis/x64/installer.nsi'
                 $compiler = Join-Path $nsisTools.CompilerPath 'makensis.exe'
                 & $InventoryPython -B (Join-Path $PSScriptRoot 'compact_installer.py') $template $compiler $installer
@@ -252,6 +296,15 @@ try {
             if ($Bundle -eq 'nsis') { $evidence.nsis_toolchain = $nsisTools.Evidence }
             else { $evidence.wix = @{ tauri_cli = $requiredCliVersion; language = 'fr-FR' } }
             if ($compact) { $evidence.lzma_dictionary_mib = 128 }
+            if ($WithBrowser) {
+                $evidence.browser = [ordered]@{
+                    package = 'browser'
+                    inventory_sha256 = $browserInventoryHash
+                    files = @($browserInventory.files).Count
+                    chromium = $browserInventory.chromium.version
+                    playwright_core = $browserInventory.playwright_core.version
+                }
+            }
             $inputManifest = "$installer.inputs.json"
             [IO.File]::WriteAllText($inputManifest, ($evidence | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
             & $InventoryPython -B (Join-Path $root 'maintenance/dependency_inventory.py') --scope windows `

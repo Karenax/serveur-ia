@@ -5,9 +5,33 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"testing"
 	"time"
+
+	"golang.zx2c4.com/wireguard/conn"
 )
+
+func TestServerBindUsesStdNetOnWindowsOutsideLoopback(t *testing.T) {
+	previous := hostOS
+	defer func() { hostOS = previous }()
+	stdNet := reflect.TypeOf(conn.NewStdNetBind())
+	defaultBind := reflect.TypeOf(conn.NewDefaultBind())
+	hostOS = "windows"
+	if got := reflect.TypeOf(serverBind(false)); got != stdNet {
+		t.Fatalf("windows server bind: got %v, want %v", got, stdNet)
+	}
+	if _, ok := serverBind(true).(*loopbackBind); !ok {
+		t.Fatal("loopback server bind must stay on the loopback socket")
+	}
+	hostOS = "linux"
+	if got := reflect.TypeOf(serverBind(false)); got != defaultBind {
+		t.Fatalf("non-windows server bind: got %v, want %v", got, defaultBind)
+	}
+	if got := reflect.TypeOf(udpBind(false)); got != defaultBind {
+		t.Fatalf("client bind changed: got %v, want %v", got, defaultBind)
+	}
+}
 
 func TestRecipeBindOnlyListensOnLoopback(t *testing.T) {
 	bind := udpBind(true).(*loopbackBind)

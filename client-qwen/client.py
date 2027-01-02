@@ -144,6 +144,24 @@ class Remote:
                 else:self.diagnostic=self.bridge.status(self.opener)
         finally:self.bridge_lock.release()
 
+    def browser_tunnel(self):
+        """Reuse or start the one WireGuard tunnel that carries the managed browser."""
+        with self.bridge_lock:
+            if self.bridge is not None and self.bridge.process.poll() is not None:
+                self.bridge.close();self.bridge=None
+            if self.bridge is None:
+                # The browser tunnel follows the Bureau's route without changing it:
+                # its WireGuard endpoint when the Bureau uses the tunnel, otherwise
+                # the LAN address of the saved profile behind the HTTPS relay.
+                profile=copy.deepcopy(self.profile)
+                profile['wireguard']['endpoint']=self.endpoint if self.endpoint!=HTTPS_ENDPOINT else connection_candidates(self.profile)[0]
+                self.bridge=Bridge(profile)
+                self.bridge_starts+=1;self.event('wireguard_started',number=self.bridge_starts)
+            port=getattr(self.bridge,'browser_port',0);token=getattr(self.bridge,'browser_token','')
+        if (type(port) is not int or not 1<=port<=65535 or not isinstance(token,str) or not token):
+            raise ValueError('Le tunnel WireGuard ne fournit pas le proxy navigateur. Mettez à jour le client et le serveur Kiara.')
+        return port,token
+
     def set_endpoint(self,endpoint=None):
         endpoint=validate_connection_endpoint(endpoint) if endpoint else None
         with self.activity_lock, self.bridge_lock:
@@ -492,6 +510,23 @@ def agent_windows_path(value, links):
     raise PermissionError('Ce chemin sort des liens du projet ou est inaccessible sur ce poste.')
 
 
+def browser_read_allowed(handler, cookie, engine):
+    """Browser state and frames are served only to the local Bureau session."""
+    return bool(engine and getattr(engine, 'browser', None)
+                and handler.local_request()
+                and handler.local_session('kiara_chat', cookie))
+
+
+def browser_write_allowed(handler, cookie, engine):
+    """Commands require the local session and the exact loopback Origin.
+
+    API keys, the portal and every other origin are refused by construction:
+    the Authorization header is never consulted for these routes.
+    """
+    return (browser_read_allowed(handler, cookie, engine)
+            and handler.headers.get('Origin') == 'http://' + (handler.headers.get('Host') or ''))
+
+
 def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     from conversation_service import ConversationService, DictationService
     from advanced_voice import AdvancedVoice, choose_execution
@@ -676,6 +711,58 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', '0')
             self.end_headers()
+
+        def browser_view(self, frame=False):
+            browser = desktop_engine.browser if desktop_engine else None
+            if browser is None:
+                return self.reply(404, {'ok': False, 'error': 'Le navigateur intégré n’est pas disponible sur ce poste.'})
+            if not browser_read_allowed(self, chat_cookie, desktop_engine):
+                return self.reply(403, {'ok': False, 'error': 'Ouvrez le navigateur depuis le Bureau Kiara.'})
+            try:
+                if frame:
+                    # Le contrat de la vue Bureau attend le JPEG en base64 brut,
+                    # sans enveloppe JSON ni préfixe data. La page doit rester
+                    # visible sans partage : la capture n'est jamais une action
+                    # d'agent.
+                    payload = browser.frame(agent=False)["image"].encode('ascii')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/plain; charset=utf-8')
+                    self.send_header('Content-Length', str(len(payload)))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                value = browser.state()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                return self.reply(503, {'ok': False, 'error': str(error) or 'Le navigateur est indisponible.'})
+            return self.reply(200, value)
+
+        def browser_action(self):
+            browser = desktop_engine.browser if desktop_engine else None
+            if not browser_write_allowed(self, chat_cookie, desktop_engine):
+                return self.reply(403, {'ok': False, 'error': 'Commande du navigateur refusée.'})
+            try:
+                values = json_body(self, 65536)
+                action = values.get('action')
+                if not isinstance(action, str):
+                    raise ValueError('Action navigateur attendue.')
+                if action == 'open' and set(values) == {'action'}:
+                    result = browser.open()
+                elif action == 'share' and set(values) == {'action', 'enabled'}:
+                    result = browser.share(values['enabled'])
+                elif action == 'connection' and set(values) == {'action', 'connection'}:
+                    result = browser.set_connection(values['connection'])
+                elif action == 'close' and set(values) == {'action'}:
+                    result = browser.close()
+                elif action in ('open', 'share', 'close', 'connection'):
+                    raise ValueError('Action navigateur invalide.')
+                else:
+                    fields = {name: value for name, value in values.items() if name != 'action'}
+                    result = browser.command(action, **fields)
+                return self.reply(200, result)
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                return self.reply(400, {'ok': False, 'error': str(error) or 'Commande du navigateur invalide.'})
 
         def agent_proxy(self):
             bridge = self.path.startswith(THUNDERBIRD_PREFIX)
@@ -1122,6 +1209,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if self.path in ('/planning-local', '/planning-local/'):
                 return self.planning_local_screen()
             path = urlsplit(self.path).path
+            if path in ('/client/browser/state', '/client/browser/frame'):
+                return self.browser_view(path == '/client/browser/frame')
             if desktop_pilot and (path == '/app' or path.startswith(('/app/', '/bureau-pilote/'))):
                 return self.serve_desktop_pilot(path)
             if personal_files_target(path) is not None:
@@ -1285,6 +1374,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.forward()
 
         def do_POST(self):
+            if self.path == '/client/browser':
+                return self.browser_action()
             if self.path.startswith(gantt_routes.PREFIXE):
                 return self.planning_local()
             if self.path == '/client/device-session':

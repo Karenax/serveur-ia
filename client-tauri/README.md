@@ -1,5 +1,77 @@
 # Client Windows Kiara 4
 
+## Navigateur du Bureau Windows
+
+Dans le Bureau Windows, ouvrir **Applications Kiara → Navigateur**.
+Le raccourci **Ctrl + Maj + B** ouvre le navigateur à côté de Conversations.
+La première ouverture télécharge environ 139 Mio via la connexion du Bureau.
+Attendre la fin de la préparation. En cas d’échec, vérifier la connexion au
+serveur Kiara puis rouvrir le navigateur. Les ouvertures suivantes réutilisent
+le moteur installé pour le compte Windows.
+Le raccourci de **Conversations** place les deux fenêtres côte à côte. **Détacher**
+ouvre une autre vue de la même session. Le moteur Chromium dédié fonctionne en
+arrière-plan. Le Bureau affiche son aperçu JPEG et lui transmet les gestes et la frappe.
+Le profil du navigateur persiste par compte Kiara, indépendamment du profil Chrome habituel.
+Les téléchargements se trouvent dans `Downloads\Kiara\<profil>` du compte Windows.
+
+Pour donner accès à la page, choisir **Autoriser Kiara** avant d’envoyer la demande
+dans Conversations. Un seul tour à la fois peut utiliser le navigateur. OpenCode
+peut lire la page et la faire défiler via MCP. Il demande confirmation pour naviguer,
+cliquer, remplir un champ ou transmettre une capture au modèle compatible.
+Le partage concerne la session et son onglet actif. Éviter de partager des pages
+confidentielles. **Reprendre la main** révoque le partage. **Arrêter** ferme aussi
+Chromium. Fermer une vue ne remplace pas ces commandes.
+
+### Connexion Internet du navigateur
+
+**Directe (ce PC)** utilise la connexion du poste. C’est le réglage initial.
+**WireGuard (serveur Kiara)** fait sortir le trafic web et résoudre les noms de
+sites par le serveur Kiara. Le réglage est mémorisé par profil. Il est indépendant
+du transport choisi dans le Bureau et ne modifie aucune route Windows.
+En cas de changement, le navigateur redémarre, ferme ses onglets et révoque le
+partage avec Conversations. Le profil de navigation reste le même.
+
+Le mode WireGuard nécessite le pont compatible aux deux extrémités. Le client
+vérifie la disponibilité de la sortie avant de lancer Chromium. Si le tunnel
+est indisponible, sélectionner explicitement le mode direct pour continuer
+depuis le poste ou rétablir WireGuard et rouvrir le navigateur.
+
+Le service de sortie écoute uniquement dans le réseau WireGuard sur
+`10.77.0.1:8767`. Les pairs WireGuard configurés peuvent l’utiliser. Il accepte
+les destinations web IPv4 publiques sur les ports 80 et 443. Aucun port TCP
+supplémentaire n’est à ouvrir sur Internet. Le pont local utilise un port
+aléatoire en boucle locale et une autorisation distincte du jeton de l’API.
+La sortie des sites HTTPS se fait par CONNECT, sans déchiffrement TLS côté pont.
+Prévoir la mise à jour du pont serveur avant de proposer ce mode aux utilisateurs.
+
+### Mise à jour légère
+
+Construire le paquet de mise à jour sans `-WithBrowser`. Le serveur expose
+`installateurs/browser-1260.tar.xz` sur `GET /v1/client/browser/1260/download`
+aux clients authentifiés. Le relais vérifie les 145 499 460 octets et le SHA-256
+`583bc9e5b1fdde8de17ec0d43f0c55c65faca646e3b8b278bc8670538c5af1c0`
+avant de décompresser dans un répertoire provisoire et de publier le cache sous
+`%LOCALAPPDATA%\Kiara\Navigateur\<empreinte>\browser`. Les profils et les
+téléchargements restent indépendants de ce cache.
+
+Pour reconstruire le complément, préparer le dossier avec `Prepare-Browser.ps1`,
+puis lancer `maintenance/production/prepare_browser_runtime.py` avec `--source`
+sur le dossier préparé, `--shell` sur `chrome-headless-shell-win64` de la
+révision Playwright 1260 et `--output` sur une nouvelle archive. Conserver les
+licences. Toute nouvelle empreinte implique de mettre à jour le relais avant
+sa compilation et la signature du manifeste. Publier les révisions suivantes
+sous un nouveau chemin pour préserver les clients déjà distribués.
+
+### Installation complète hors ligne
+
+Ajouter `-WithBrowser` à la commande de construction Windows avec `-Version`,
+`-AgentCapture`, `-Relay` et `-OpenCode` de `Build-Installer.ps1`. Le script
+`Prepare-Browser.ps1` réutilise Node, playwright-core et le Chromium du cache
+Playwright. Il inventorie les fichiers dans `browser/inventaire-browser.json`.
+Le paquet `*-complet.exe` est distinct du paquet de mise à jour automatique.
+La navigation cible les pages HTTP et HTTPS publiques. Les sites nécessitant
+un réseau privé ou des WebSockets peuvent ne pas fonctionner.
+
 La version Windows publiée est indiquée par `DESKTOP_INSTALLER_VERSION` dans [le catalogue des versions](../lanceur/releases.py). Elle utilise le manifeste Ed25519 du canal
 Kiara et un installateur sans Authenticode. [Publication et preuves](../audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4033)
 

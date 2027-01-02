@@ -14,7 +14,7 @@ export const isDockPosition = (value: string): value is DockPosition => Object.p
 
 const appGroups = [
   {label:'Suivi du travail', ids:['project','notes','files','activity']},
-  {label:'Communication', ids:['conversations','mail','meetings']},
+  {label:'Communication', ids:['conversations','browser','mail','meetings']},
   {label:'Ressources et outils', ids:['search','sources','knowledge','settings']},
 ];
 
@@ -230,9 +230,9 @@ function bounded(value: DesktopBounds, width: number, height: number): DesktopBo
   return {x:Math.min(Math.max(0,value.x),width-w),y:Math.min(Math.max(0,value.y),height-h),width:w,height:h};
 }
 
-export function DesktopFrame({ hidden, active, stack, placement, title, scrollKey, geometry, splitSide, onGeometry, onActivate, onMinimize, onClose, children }: {
+export function DesktopFrame({ hidden, active, stack, placement, title, scrollKey, geometry, splitSide, frameActions, onGeometry, onActivate, onMinimize, onClose, children }: {
   hidden: boolean; active: boolean; stack: number; placement: number; title: string; scrollKey: string; geometry: DesktopGeometry;
-  splitSide?: 'left'|'right';
+  splitSide?: 'left'|'right'; frameActions?: ReactNode;
   onGeometry: (geometry: DesktopGeometry) => void; onActivate: () => void; onMinimize: () => void; onClose: () => void; children: ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -294,6 +294,7 @@ export function DesktopFrame({ hidden, active, stack, placement, title, scrollKe
     <header className="kiara-window-header">
       {splitSide ? <span className="kiara-window-title">{title}</span> : <button className="kiara-window-move" type="button"
         aria-label={`Déplacer ${title}`} title="Déplacer la fenêtre · flèches au clavier" onDoubleClick={toggleSize} {...handle('move')}>{title}</button>}
+      {frameActions}
       <button className="workspace-icon-button" type="button" title="Réduire" aria-label={`Réduire ${title}`} onClick={onMinimize}><Glyph d="M5 12h14"/></button>
       <button className="workspace-icon-button" type="button" title={maximized?'Restaurer la taille':'Agrandir'}
         aria-label={`${maximized?'Restaurer la taille de':'Agrandir'} ${title}`} onClick={toggleSize}><Glyph d={maximized?'M4 8h12v12H4zM8 4h12v12':'M5 5h14v14H5z'}/></button>

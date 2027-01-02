@@ -27,6 +27,8 @@ import {dateLabel} from "./workspaceViewUtils";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
 
 import { NativeCaptureBar } from "./NativeMeetingCapture";
+import { BrowserWorkspace } from "./BrowserWorkspace";
+import { browserNativeHost, probeBrowser } from "../lib/browserApi";
 import type {WorkspaceCitation} from "../lib/workspaceApi";
 import { withActivity } from "../lib/asyncActivity";
 import { HttpError } from "../lib/httpError";
@@ -131,7 +133,7 @@ const navigation = [
   {page:"knowledge", label:"Informations", icon:["M12 5v16M3 3h5l4 2 4-2h5v16h-5l-4 2-4-2H3z"]},
   {page:"jobs", label:"Suivi des analyses", icon:["M9 6h12M9 12h12M9 18h12M3 6h.01M3 12h.01M3 18h.01"]},
 ] satisfies {page: WorkspaceRoute['page']; label: string; icon: string[]}[];
-const pageLabels:Record<string,string> = {...Object.fromEntries(navigation.map(n=>[n.page,n.label])), search:"Recherche", imports:"Connexions et imports",stats:"Statistiques",preparation:"Réunions et transcription",settings:"Réglages",create:"Nouveau projet",project:"Projet",conversations:"Conversations"};
+const pageLabels:Record<string,string> = {...Object.fromEntries(navigation.map(n=>[n.page,n.label])), search:"Recherche", imports:"Connexions et imports",stats:"Statistiques",preparation:"Réunions et transcription",settings:"Réglages",create:"Nouveau projet",project:"Projet",conversations:"Conversations",browser:"Navigateur"};
 const settingsAreaPages:WorkspaceRoute['page'][] = ["settings","stats","preparation","imports"];
 function desktopWindowId(route:WorkspaceRoute) {
   if(route.page==='home')return undefined;
@@ -230,6 +232,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const [desktopMinimized,setDesktopMinimized] = useState<Set<string>>(()=>new Set());
   const [desktopGeometry,setDesktopGeometry] = useState<Record<string,DesktopGeometry>>({});
   const [desktopSplit,setDesktopSplit] = useState<DesktopSplitPair|null>(null);
+  const [browserReady,setBrowserReady] = useState(false);
   const activeDesktopId=desktopWindowId(route);
   const conversationsFrame=useRef<HTMLIFrameElement>(null);
   const companionFrame=useRef<HTMLIFrameElement>(null);
@@ -324,6 +327,14 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   useEffect(()=>{if(settingsTab==="deliverables")setDeliverablesStarted(true);},[settingsTab]);
   const [microphones,setMicrophones] = useState<string[]>([]);
   useWorkspaceWheel(shellRef, !source);
+  // Le navigateur intégré n’est exposé que par le client Windows natif ; la
+  // sonde répond 404 sur le portail et sous Linux, et l’application reste alors masquée.
+  useEffect(()=>{
+    if(!browserNativeHost())return;
+    const controller=new AbortController();
+    void probeBrowser(controller.signal).then(available=>{if(!controller.signal.aborted)setBrowserReady(available);});
+    return()=>controller.abort();
+  },[]);
   useEffect(()=>{
     const update=(event:Event)=>{const {projectId,recording}=(event as CustomEvent).detail;
       setMicrophones(previous=>recording?Array.from(new Set([...previous,projectId])):previous.filter(id=>id!==projectId));};
@@ -647,6 +658,28 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     return true;
   };
   const desktopAppRoute=(id:string,target:WorkspaceRoute)=>desktopWindows.find(view=>desktopWindowId(view)===id)??target;
+  // Raccourci depuis Conversations : ouvre le Navigateur à côté. Le démarrage
+  // du navigateur distant reste déclenché par l’ouverture de l’application,
+  // jamais par le Bureau lui-même.
+  const openBrowserSplit=()=>{
+    if(!browserReady)return;
+    if(!activateDesktopRoute({page:'conversations'},true))return;
+    showDesktopWindow({page:'browser'});
+    setDesktopSplit(['conversations','browser']);
+  };
+  const browserSplit=useRef(openBrowserSplit);
+  browserSplit.current=openBrowserSplit;
+  useEffect(()=>{
+    if(!browserReady)return;
+    const shortcut=(event:KeyboardEvent)=>{
+      if(!event.ctrlKey||!event.shiftKey||event.altKey||event.key.toLocaleLowerCase('en')!=='b')return;
+      if(desktopWindowId(routeRef.current)!=='conversations')return;
+      event.preventDefault();
+      browserSplit.current();
+    };
+    window.addEventListener('keydown',shortcut);
+    return()=>window.removeEventListener('keydown',shortcut);
+  },[browserReady]);
   const conversationsContentPath=conversationsContentHref();
   const embeddedConversations=Boolean(conversationsContentPath);
   const companionHostPath=nativeDesktop
@@ -715,6 +748,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const desktopTargets: (Omit<DesktopApp,'open'> & {target:WorkspaceRoute})[] = [
     {id:'project', label:'Projet', icon:P.folder, target:{page:'projects'}},
     ...(embeddedConversations?[{id:'conversations',label:'Conversations',icon:'M3 4h18v12H8l-5 4V4',target:{page:'conversations'} as const}]:[]),
+    ...(browserReady?[{id:'browser',label:'Navigateur',icon:P.globe,target:{page:'browser'} as const}]:[]),
     ...navigation.filter(item=>['notes',...(personalFilesEnabled?['files']:[]),'mail','meetings','activity','sources','knowledge'].includes(item.page))
       .map(item=>({...item,id:item.page,target:{page:item.page}})),
     {id:'search',label:'Recherche', icon:P.search, target:{page:'search'}},
@@ -815,6 +849,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             onOpenNotes={noteId=>navigate({page:"notes",projectId:view.projectId,tab:"notes",itemId:noteId})}/>}
           {view.page==="conversations"&&embeddedConversations&&<iframe ref={conversationsFrame}
             src={conversationsContentPath+conversationsInitialHash.current} onLoad={sendConversationProject} title="Conversations Kiara" className="kiara-conversations-frame"/>}
+          {view.page==="browser"&&<BrowserWorkspace active={visible}/>}
           {view.page==="mail"&&<><div className="workspace-page-header"><h1>Mails</h1></div><MailPanel rows={rows} active={visible} reloadProjects={reload}/></>}
           {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} initialItemId={view.itemId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={<nav className="meeting-studio-navigation" aria-label="Navigation du studio">
             <a href={workspacePath({page:"home"})} onClick={event=>{
@@ -923,15 +958,22 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     const splitSide=desktopSplit?.[0]===id?'left':desktopSplit?.[1]===id?'right':undefined;
     const hidden=desktopHome||stack<0||desktopMinimized.has(id)||!!desktopSplit&&!splitSide;
     const title=desktopApps.find(app=>app.id===id)?.label??pageLabels[owner?.page??views[0].page];
+    const frameActions=id==='conversations'&&browserReady
+      ? <button type="button" className="workspace-icon-button kiara-window-browser-action"
+          title="Conversations et Navigateur côte à côte · Ctrl Maj B"
+          aria-label="Ouvrir Conversations et Navigateur côte à côte" onClick={()=>browserSplit.current()}>
+          <Glyph d={P.globe} size={17}/>
+        </button>
+      : undefined;
     return <DesktopFrame key={id} hidden={hidden} active={active} stack={stack} placement={placement}
-      title={title} scrollKey={owner?workspacePath(owner):id}
+      title={title} scrollKey={owner?workspacePath(owner):id} frameActions={frameActions}
       geometry={desktopGeometry[id]??{}} splitSide={splitSide}
       onGeometry={geometry=>{if(splitSide)setDesktopSplit(null);setDesktopGeometry(previous=>({...previous,[id]:geometry}));}}
       onActivate={()=>{if(owner&&!pendingDesktopFocus.current&&routeRef.current!==owner)navigate(owner,true);}}
       onMinimize={()=>hideDesktopWindow(id,false)} onClose={()=>hideDesktopWindow(id,true)}>
       <main id={active?'workspace-main':undefined} ref={active?mainRef:undefined} tabIndex={-1}
         data-window-project={id==='project'||undefined}
-        className={`workspace-main${owner&&settingsAreaPages.includes(owner.page)?" workspace-settings-layout":""}${owner?.tab==="planification"?" workspace-main-planning":""}${id==="conversations"?" workspace-main-conversations":""}`}>
+        className={`workspace-main${owner&&settingsAreaPages.includes(owner.page)?" workspace-settings-layout":""}${owner?.tab==="planification"?" workspace-main-planning":""}${id==="conversations"?" workspace-main-conversations":""}${id==="browser"?" workspace-main-browser":""}`}>
       {owner&&settingsAreaPages.includes(owner.page)&&<>
         <div className="workspace-page-header"><h1>Réglages</h1></div>
         <nav className="workspace-settings-navigation" aria-label="Réglages">

@@ -1245,3 +1245,39 @@ it('interrompt le côte à côte lorsque l’une des deux fenêtres est réduite
   expect(screen.queryByRole('region',{name:'Fenêtre Mes fichiers'})).toBeNull();
   expect(screen.getByRole('region',{name:'Fenêtre Projet'})).toBeTruthy();
 });
+it('réserve le Navigateur au client Windows natif et le place à côté de Conversations',async()=>{
+  const browserState={ok:true,running:false,shared:false,url:'',title:'',tabs:[],tab:'',downloads:[]};
+  const fetchMock=vi.fn(async (input:RequestInfo|URL)=>{
+    if(String(input)==='/client/browser/state')return new Response(JSON.stringify(browserState),{status:200,headers:{'content-type':'application/json'}});
+    return new Response('{}',{status:404});
+  });
+  vi.stubGlobal('fetch',fetchMock);
+  try{
+    Object.assign(document.body.dataset,{kiaraDesktop:'true',kiaraWindows:'true'});
+    window.history.replaceState(null,'','/app/conversations');
+    setup();
+    const conversations=await screen.findByRole('region',{name:'Fenêtre Conversations'});
+    fireEvent.click(await within(conversations).findByRole('button',{name:'Ouvrir Conversations et Navigateur côte à côte'}));
+    const browser=await screen.findByRole('region',{name:'Fenêtre Navigateur'});
+    expect(browser.dataset.splitSide).toBe('right');
+    expect(screen.getByRole('region',{name:'Fenêtre Conversations'}).dataset.splitSide).toBe('left');
+    fireEvent.click(screen.getByRole('button',{name:'Ouvrir le lanceur d’applications'}));
+    expect(within(screen.getByRole('dialog',{name:'Applications Kiara'})).getByRole('button',{name:'Navigateur'})).toBeTruthy();
+  }finally{
+    for(const name of ['kiaraDesktop','kiaraWindows'])delete document.body.dataset[name];
+  }
+});
+it('masque le Navigateur hors du client Windows, même si le service répond',async()=>{
+  const fetchMock=vi.fn(async (_input:RequestInfo|URL)=>new Response('{}',{status:404}));
+  vi.stubGlobal('fetch',fetchMock);
+  Object.assign(document.body.dataset,{kiaraWebConversations:'true'});
+  try{
+    window.history.replaceState(null,'','/app');
+    setup();
+    expect(fetchMock.mock.calls.every(call=>!String(call[0]).startsWith('/client/browser'))).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'Ouvrir le lanceur d’applications'}));
+    expect(within(screen.getByRole('dialog',{name:'Applications Kiara'})).queryByRole('button',{name:'Navigateur'})).toBeNull();
+  }finally{
+    delete document.body.dataset.kiaraWebConversations;
+  }
+});

@@ -8,6 +8,13 @@
     "ux:check": "node ../maintenance/ux-ui/run-check.cjs --changed",
     "ux:check:all": "node ../maintenance/ux-ui/run-check.cjs"
   },
-  "devDependencies": {"playwright": "1.62.1"},
-  "engines": {"node": ">=20"}
+  "devDependencies": {
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
 }

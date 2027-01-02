@@ -47,7 +47,7 @@ export function resolveProjectTab(tab: string | undefined): ProjectTab | undefin
   return projectTabs.find(view => view === tab || projectViewSlugs[view] === tab);
 }
 
-export const workspacePages = ["home", "projects", "notes", "files", "mail", "meetings", "activity", "sources", "stats", "preparation", "knowledge", "search", "jobs", "imports", "settings", "create", "conversations"] as const;
+export const workspacePages = ["home", "projects", "notes", "files", "mail", "meetings", "activity", "sources", "stats", "preparation", "knowledge", "search", "jobs", "imports", "settings", "create", "conversations", "browser"] as const;
 export type WorkspacePage = typeof workspacePages[number];
 export type WorkspaceRoute = {page: WorkspacePage | 'project'; projectId?: string; tab?: ProjectTab; itemId?: string; setting?: string; activity?: 'analyses' | 'stats'};
 
@@ -78,7 +78,7 @@ export function parseWorkspaceRoute(path: string, search = ''): WorkspaceRoute {
       ...(target||legacyMeeting?{itemId:(target||legacyMeeting)!}:{})};
   }
   if (projectList) return {page:'projects'};
-  const alias = parts[0] === 'mails' ? 'mail' : parts[0] === 'reunions' ? 'meetings' : parts[0] === 'activite' ? 'activity' : parts[0] === 'fichiers' ? 'files' : undefined;
+  const alias = parts[0] === 'mails' ? 'mail' : parts[0] === 'reunions' ? 'meetings' : parts[0] === 'activite' ? 'activity' : parts[0] === 'fichiers' ? 'files' : parts[0] === 'navigateur' ? 'browser' : undefined;
   const page = alias ?? (workspacePages.includes(parts[0] as WorkspacePage) ? parts[0] as WorkspacePage : 'home');
   const projectId = page==='meetings'||page==='notes'||page==='conversations' ? params.get('project') : null;
   const view = params.get('view');
@@ -110,7 +110,7 @@ export function workspacePath(route: WorkspaceRoute) {
   if (route.page==='notes' && route.projectId && route.tab) params.set('from',route.tab);
   if (route.page==='activity' && route.activity) params.set('view',route.activity);
   if (route.page==='settings' && route.setting && route.setting!=='ai') params.set('settings',route.setting);
-  const slug = route.page==='home'?'':route.page==='projects'?'projets':route.page==='activity'?'activite':route.page==='files'?'fichiers':route.page;
+  const slug = route.page==='home'?'':route.page==='projects'?'projets':route.page==='activity'?'activite':route.page==='files'?'fichiers':route.page==='browser'?'navigateur':route.page;
   return agentPath('/app/'+slug+(params.size?'?'+params:''));
 }
 
