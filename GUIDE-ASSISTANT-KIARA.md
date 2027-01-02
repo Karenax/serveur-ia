@@ -69,6 +69,8 @@ Choisissez la connexion dans le navigateur.
 
 Un changement de connexion ferme les onglets et interrompt le partage. Enregistrez d’abord les formulaires en cours.
 
+Si la première ouverture indique que le tunnel est indisponible ou incompatible, vérifiez que **WireGuard (serveur Kiara)** reste sélectionné et rouvrez le navigateur. Si le message persiste, vérifiez la connexion au serveur. Pour conserver la sortie Internet du serveur, laissez le navigateur en mode WireGuard.
+
 Pour demander à Kiara de lire la page active, choisissez **Autoriser Kiara**, puis envoyez votre demande dans Conversations. Kiara peut lire et faire défiler la page. Elle demande votre confirmation avant de cliquer, de remplir un champ, de naviguer ou de transmettre une capture au modèle. **Reprendre la main** coupe le partage. **Arrêter** ferme aussi le navigateur.
 
 ## Explorer ses fichiers

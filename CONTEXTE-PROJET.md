@@ -1,8 +1,10 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 1er janvier 2027.
+Mise à jour du 2 janvier 2027.
 
-La [livraison 4.0.80](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4080-du-bureau-et-du-portail) est active sur le serveur, le portail privé et le Bureau Windows. Le démarrage automatique et le canal signé visent la 4.0.80. Le retour immédiat est la 4.0.77. Le Bureau Pilote est en 4.0.79.
+La [livraison 4.0.81](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4081-du-bureau-et-du-portail) est active sur le serveur, le portail privé et le Bureau Windows. Le démarrage automatique et le canal signé visent la 4.0.81. Le retour immédiat est la 4.0.80. Le Bureau Pilote est en 4.0.79.
+
+**Navigateur du Bureau Windows.** Le raccourci **Ctrl + Maj + B** ouvre Chromium. La première utilisation télécharge 145,5 Mo depuis Kiara et vérifie le complément avant extraction. OpenCode accède à la page partagée via MCP et Playwright. La sortie Internet directe ou via WireGuard est indépendante du transport du Bureau. [Guide du navigateur](GUIDE-ASSISTANT-KIARA.md#naviguer-avec-kiara-sur-windows)
 
 **Mes fichiers** accepte désormais les dépôts de plus de cinq minutes. Pour les gros fichiers, utiliser WireGuard dans le Bureau Windows. Cloudflare a refusé une requête HTTPS annonçant 680 Mo. Le dépôt fictif de 680 Mio a réussi en local. [Guide de l’explorateur](GUIDE-ASSISTANT-KIARA.md#explorer-ses-fichiers)
 
@@ -60,8 +62,8 @@ contrôle du compagnon a validé le correctif ERP/Brain (`0ec2766`). Le reçu
 de publication figure dans `installation-kiara/lots/4.0.74/publication-reussie.json`.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. Le lanceur actif est `4.0.80`. Le point de retour
-immédiat est `4.0.77`, avec son canal et son installateur. Le Bureau
+avant toute intervention. Le lanceur actif est `4.0.81`. Le point de retour
+immédiat est `4.0.80`, avec son canal et son installateur. Le Bureau
 Pilote se met à jour sur demande explicite.
 
 La 4.0.73 corrige les sauts d’interface constatés pendant un rendu d’image

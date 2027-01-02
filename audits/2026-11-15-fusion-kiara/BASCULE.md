@@ -2,7 +2,13 @@
 
 ## Livraison 4.0.81 du Bureau et du portail
 
-Le 2 janvier 2027, le lot 4.0.81 a été signé, qualifié et scellé. Bascule en attente. Le retour prévu est la 4.0.80 du répertoire `4.0.80-sans-hermes`, avec ses binaires Windows et sa règle UDP 51820. Le Bureau Pilote reste inchangé.
+Le 2 janvier 2027 à 16 h 07, la publication 4.0.81 a été vérifiée sur le serveur, le portail privé, le canal signé et le Bureau Windows installé. La tâche d’ouverture de session et la règle WireGuard UDP 51820 désignent la 4.0.81. Le retour immédiat est la 4.0.80 du répertoire `4.0.80-sans-hermes`, avec ses binaires Windows. Au retour, rétablir aussi le chemin du pont dans la règle UDP. Le Bureau Pilote reste inchangé.
+
+Après bascule, le portail authentifié et le client Windows installé ont chacun ouvert les 23 vues et les 16 anciennes adresses. Les contrôles de Planning, du menu Plus et du cadran ont réussi aux trois résolutions. Les deux interfaces ont présenté le même bundle SHA-256 `8d6b361f7dfba78a3f9d7b6ad4d9d863e616e1a2c19be65f1b8fbce30e1d97af`. Basalt est resté chargé et EG2 est prêt sur la Quadro P2200. Le reçu local se trouve dans `installation-kiara/lots/4.0.81/publication-reussie.json`.
+
+Le téléchargement authentifié du complément par HTTPS via Cloudflare a renvoyé HTTP 200 et l’empreinte attendue. Avec le Bureau en HTTPS, le relais installé a ouvert une page en direct puis via WireGuard. Le partage a été révoqué lors du changement de connexion. La réouverture a conservé WireGuard et le retour explicite en direct a réussi.
+
+Avec le Bureau connecté en WireGuard depuis le serveur lui-même, le téléchargement a réussi sur la route locale choisie par Kiara. Sur deux profils de test vierges, le premier passage de la navigation directe à WireGuard après installation du complément a échoué au contrôle du proxy. La réouverture testée sur le second profil a permis la navigation par le tunnel. Le téléchargement en forçant l’adresse publique depuis le serveur a échoué. Le trajet depuis un poste extérieur reste à confirmer.
 
 Le client Windows passe de 244 751 522 à 247 350 891 octets. [Navigateur](../../GUIDE-ASSISTANT-KIARA.md#naviguer-avec-kiara-sur-windows) installe le complément Chromium 1260, Node et Playwright à la première ouverture. La [procédure de publication](../../maintenance/production/README.md#navigateur-windows-à-la-demande-en-4081) donne les deux empreintes et le chemin de distribution.
 
